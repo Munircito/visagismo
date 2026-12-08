@@ -1,0 +1,451 @@
+// Visagismo Pro — interfaz, cámara en vivo, MediaPipe en el celular y almacenamiento local.
+import {
+  VISTAS, OPC, CLASE, plantilla, grosorPelo, medir, fichaTexto, FACE, SKULL,
+  frontalDesde, perfilDesde, cenitalDesde, mascara, region,
+} from './medidas.js';
+
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LADO_FOTO = 1280, LADO_ANALISIS = 640;
+
+// ===================== Almacenamiento local (IndexedDB) =====================
+const BD = {
+  db: null,
+  abrir() {
+    return new Promise((ok, ko) => {
+      const r = indexedDB.open('visagismo', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('analisis', { keyPath: 'id' });
+      r.onsuccess = () => { this.db = r.result; ok(); };
+      r.onerror = () => ko(r.error);
+    });
+  },
+  tx(modo, fn) {
+    return new Promise((ok, ko) => {
+      const t = this.db.transaction('analisis', modo), s = t.objectStore('analisis');
+      const req = fn(s);
+      t.oncomplete = () => ok(req && req.result);
+      t.onerror = () => ko(t.error);
+    });
+  },
+  todos() { return this.tx('readonly', s => s.getAll()); },
+  guardar(r) { return this.tx('readwrite', s => s.put(r)); },
+  borrar(id) { return this.tx('readwrite', s => s.delete(id)); },
+};
+
+// ===================== MediaPipe (se descarga la primera vez y queda guardado) =====================
+const MP_VER = '0.10.14';
+const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
+const MODELOS = {
+  cara: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
+  seg: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite',
+  pose: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
+};
+let mpPromesa = null;
+function mediapipe() {
+  if (!mpPromesa) mpPromesa = (async () => {
+    const v = await import(`${MP_URL}/vision_bundle.mjs`);
+    const fs = await v.FilesetResolver.forVisionTasks(`${MP_URL}/wasm`);
+    const base = m => ({ modelAssetPath: m, delegate: 'CPU' });
+    const [cara, seg, pose] = await Promise.all([
+      v.FaceLandmarker.createFromOptions(fs, { baseOptions: base(MODELOS.cara), runningMode: 'IMAGE', numFaces: 1 }),
+      v.ImageSegmenter.createFromOptions(fs, { baseOptions: base(MODELOS.seg), runningMode: 'IMAGE', outputCategoryMask: true, outputConfidenceMasks: false }),
+      v.PoseLandmarker.createFromOptions(fs, { baseOptions: base(MODELOS.pose), runningMode: 'IMAGE', numPoses: 1 }),
+    ]);
+    return { cara, seg, pose };
+  })().catch(e => { mpPromesa = null; throw e; });
+  return mpPromesa;
+}
+function clasesDe(mp, cv) {
+  const r = mp.seg.segment(cv), m = r.categoryMask;
+  const mw = m.width, mh = m.height, src = m.getAsUint8Array(), w = cv.width, h = cv.height;
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) { const sy = Math.min(mh - 1, (y * mh / h) | 0) * mw; for (let x = 0; x < w; x++) out[y * w + x] = src[sy + Math.min(mw - 1, (x * mw / w) | 0)]; }
+  if (r.close) r.close();
+  return out;
+}
+function lienzoAnalisis(src) {
+  const k = Math.min(1, LADO_ANALISIS / Math.max(src.width, src.height)), c = document.createElement('canvas');
+  c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+async function detectar(v, src) {
+  const mp = await mediapipe(), cv = lienzoAnalisis(src), w = cv.width, h = cv.height;
+  if (v === 'frontal') {
+    const r = mp.cara.detect(cv);
+    if (!r.faceLandmarks || !r.faceLandmarks.length) return null;
+    const lm = r.faceLandmarks[0].map(p => [p.x * w, p.y * h]);
+    let clases = null;
+    try { clases = clasesDe(mp, cv); } catch (e) { console.warn(e); }
+    return frontalDesde(lm, clases, w, h);
+  }
+  const clases = clasesDe(mp, cv);
+  const cab = mascara(clases, w, h, [CLASE.PELO, CLASE.PIEL_CARA]);
+  if (v === 'perfil') {
+    const r = mp.pose.detect(cv), L = r.landmarks && r.landmarks[0];
+    if (!L) return null;
+    const P = i => [L[i].x * w, L[i].y * h], vis = i => L[i].visibility ?? 1;
+    const oreja = vis(7) >= vis(8) ? P(7) : P(8), nariz = P(0);
+    const ojoY = (P(2)[1] + P(5)[1]) / 2, bocaY = (P(9)[1] + P(10)[1]) / 2;
+    const puntos = perfilDesde(region(cab, w, h, nariz[0], nariz[1]), w, h, ojoY, bocaY, nariz, oreja);
+    const avisos = Math.abs(nariz[0] - oreja[0]) < (bocaY - ojoY) * 1.2 ? ['La foto no parece un perfil a 90°: revisa los puntos.'] : [];
+    return puntos && { puntos, avisos };
+  }
+  const reg = region(cab, w, h, w / 2, h / 2);
+  if (reg.reduce((a, b) => a + b, 0) < .03 * w * h) return null;
+  const puntos = cenitalDesde(reg, w, h);
+  return puntos && { puntos, avisos: ['Revisa que los 4 puntos toquen el borde de la cabeza.'] };
+}
+
+// ===================== Estado =====================
+let registros = [];
+let cur = nuevo();
+const editando = {}, sel = {};
+function nuevo(quien = 'barbero') {
+  return { id: null, fecha: null, notas: '', fotos: {}, src: {}, puntos: {}, comp: null, avisos: {}, pelo: { quien, largo: 'mojado', textura: 'liso' } };
+}
+
+// ===================== Navegación =====================
+function ir(p) {
+  ['historial', 'nuevo', 'ficha'].forEach(x => { $('#p-' + x).hidden = x !== p; });
+  $('#t-historial').classList.toggle('on', p === 'historial');
+  $('#t-nuevo').classList.toggle('on', p === 'nuevo');
+  $('#sub').textContent = { historial: 'Historial', nuevo: 'Fotos y puntos', ficha: 'Ficha' }[p];
+  window.scrollTo(0, 0);
+  if (p === 'nuevo') Object.keys(VISTAS).forEach(dibujar);
+}
+$('#t-historial').addEventListener('click', () => { pintarLista(); ir('historial'); });
+$('#t-nuevo').addEventListener('click', () => {
+  mediapipe().catch(() => {}); // empieza a descargar los modelos mientras se toman las fotos
+  if (cur.id || !Object.keys(cur.src).length) { cur = nuevo(cur.pelo.quien); $('#nombre').value = ''; $('#tel').value = ''; pintarPasos(); }
+  ir('nuevo');
+});
+
+// ===================== Pantalla de nuevo análisis =====================
+function pintarPelo() {
+  document.querySelectorAll('.seg').forEach(g => {
+    const k = g.dataset.grupo;
+    g.innerHTML = OPC[k].map(o => `<button type="button" data-op="${k}|${o[0]}" aria-pressed="${cur.pelo[k] === o[0]}">${o[1]}${k === 'largo' && o[2] ? `<small>${o[2]}</small>` : ''}</button>`).join('');
+  });
+  const seco = cur.pelo.largo !== 'mojado', t = grosorPelo(cur.pelo);
+  $('#campo-textura').hidden = !seco || cur.pelo.largo === 'rapado';
+  $('#nota-pelo').textContent = seco
+    ? `Se descontarán unos ${String(t).replace('.', ',')} cm de pelo por lado al medir el cráneo. Los puntos del cráneo van en el borde del pelo.`
+    : 'Medición más precisa: el pelo no suma volumen.';
+}
+function pintarPasos() {
+  $('#titulo-nuevo').textContent = cur.id ? 'Editar análisis' : 'Nuevo análisis';
+  $('#pasos').innerHTML = Object.entries(VISTAS).map(([v, d], i) => `<div class="card" id="c-${v}">
+    <div class="cab"><h2><b>${i + 1}</b> ${d.t}</h2><span class="tag">${d.ob ? 'Obligatoria' : 'Opcional'}</span></div>
+    <p class="ayuda">${d.h}</p>
+    <canvas class="cv" id="cv-${v}" hidden></canvas>
+    <div class="chips" id="ch-${v}" hidden></div>
+    <div class="btns"><button type="button" class="pri" data-cam="${v}" id="lb-${v}">Tomar foto</button>
+      <label class="btn">Galería<input type="file" accept="image/*" data-v="${v}"></label></div>
+    <div class="btns dos" id="ed-${v}" hidden><button type="button" data-ed="${v}">Ajustar puntos</button><button type="button" data-quitar="${v}">Quitar foto</button></div>
+    <div class="msg" id="ms-${v}"></div></div>`).join('');
+  $('#pasos').querySelectorAll('input[type=file]').forEach(i => i.addEventListener('change', async e => {
+    const f = e.target.files[0], v = e.target.dataset.v; e.target.value = '';
+    if (!f) return;
+    $('#ms-' + v).textContent = 'Preparando foto…';
+    try { const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }).catch(() => cargarImg(URL.createObjectURL(f))); await ponerFoto(v, bmp); }
+    catch (err) { $('#ms-' + v).textContent = 'No se pudo leer esa imagen.'; }
+  }));
+  Object.keys(VISTAS).forEach(v => { conectar(v); refrescar(v); });
+  pintarPelo(); estadoNuevo();
+}
+function cargarImg(url) { return new Promise((ok, ko) => { const im = new Image(); im.onload = () => ok(im); im.onerror = ko; im.src = url; }); }
+function refrescar(v) {
+  const tiene = !!cur.src[v], ed = !!editando[v] && tiene;
+  $('#cv-' + v).hidden = !tiene; $('#ed-' + v).hidden = !tiene;
+  $('#c-' + v).classList.toggle('ok', tiene);
+  $('#lb-' + v).textContent = tiene ? 'Repetir foto' : 'Tomar foto';
+  $('#cv-' + v).classList.toggle('ed', ed); $('#ch-' + v).hidden = !ed;
+  const b = $(`[data-ed="${v}"]`); b.textContent = ed ? 'Listo' : 'Ajustar puntos'; b.classList.toggle('pri', ed);
+  if (ed) chips(v);
+  dibujar(v);
+}
+function estadoNuevo() {
+  const n = Object.keys(cur.src).length;
+  $('#btn-ver').disabled = !cur.src.frontal;
+  $('#estado').textContent = !cur.src.frontal ? 'Falta la foto frontal' : `${n} de 3 fotos` + (n < 3 ? ' · las demás son opcionales' : '');
+}
+async function ponerFoto(v, fuente) {
+  const w0 = fuente.videoWidth || fuente.naturalWidth || fuente.width, h0 = fuente.videoHeight || fuente.naturalHeight || fuente.height;
+  const k = Math.min(1, LADO_FOTO / Math.max(w0, h0)), c = document.createElement('canvas');
+  c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+  c.getContext('2d').drawImage(fuente, 0, 0, c.width, c.height);
+  cur.src[v] = c;
+  cur.fotos[v] = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .88));
+  cur.puntos[v] = plantilla(v, c.width, c.height);
+  editando[v] = false; sel[v] = VISTAS[v].pts[0][0];
+  refrescar(v); estadoNuevo();
+  const ms = $('#ms-' + v);
+  ms.textContent = mpPromesa ? 'Analizando…' : 'Analizando… (la primera vez descarga los modelos, unos 10 MB)';
+  try {
+    const r = await detectar(v, c);
+    if (!r) throw new Error('sin detección');
+    cur.puntos[v] = { ...r.puntos, w: c.width, h: c.height };
+    if (v === 'frontal') cur.comp = r.comp;
+    ms.textContent = (r.avisos || []).join(' ') || 'Puntos detectados. Revísalos con Ajustar puntos si algo no calza.';
+  } catch (e) {
+    console.warn(e);
+    editando[v] = true;
+    ms.textContent = navigator.onLine === false && !mpPromesa
+      ? 'Sin internet para descargar los modelos. Ubica los puntos a mano.'
+      : 'No se detectó automáticamente. Ubica los puntos a mano: elige el punto y toca la foto.';
+  }
+  refrescar(v);
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.op) { const [k, val] = b.dataset.op.split('|'); cur.pelo[k] = val; pintarPelo(); return; }
+  if (b.dataset.ed) { const v = b.dataset.ed; editando[v] = !editando[v]; refrescar(v); }
+  if (b.dataset.quitar) { const v = b.dataset.quitar; ['src', 'fotos', 'puntos'].forEach(k => delete cur[k][v]); if (v === 'frontal') cur.comp = null; editando[v] = false; $('#ms-' + v).textContent = ''; refrescar(v); estadoNuevo(); }
+  if (b.dataset.pt) { const [v, k] = b.dataset.pt.split('|'); sel[v] = k; chips(v); dibujar(v); }
+  if (b.dataset.cam) abrirCamara(b.dataset.cam);
+});
+
+// ===================== Editor de puntos =====================
+function chips(v) {
+  $('#ch-' + v).innerHTML = VISTAS[v].pts.map(([k, l], i) => `<button type="button" class="chip ${sel[v] === k ? 'on' : ''}" data-pt="${v}|${k}">${i + 1}. ${l}</button>`).join('');
+}
+function dibujar(v) {
+  const cv = $('#cv-' + v), s = cur.src[v]; if (!cv || !s || cv.hidden) return;
+  const cw = cv.clientWidth || cv.parentNode.clientWidth, ch = cw * s.height / s.width, dpr = devicePixelRatio || 1;
+  cv.style.height = ch + 'px'; cv.width = cw * dpr; cv.height = ch * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.drawImage(s, 0, 0, cw, ch);
+  const p = cur.puntos[v].p, A = k => [p[k][0] * cw, p[k][1] * ch], d = VISTAS[v], ed = !!editando[v];
+  g.lineWidth = 2; g.setLineDash([6, 4]); g.strokeStyle = 'rgba(255,255,255,.85)';
+  d.hz.forEach(k => { const y = A(k)[1]; g.beginPath(); g.moveTo(0, y); g.lineTo(cw, y); g.stroke(); });
+  g.setLineDash([]); g.strokeStyle = '#d0142c';
+  d.lin.forEach(([a, b]) => { g.beginPath(); g.moveTo(...A(a)); g.lineTo(...A(b)); g.stroke(); });
+  d.pts.forEach(([k], i) => {
+    const [x, y] = A(k), on = ed && sel[v] === k;
+    g.beginPath(); g.arc(x, y, on ? 11 : 8, 0, 7); g.fillStyle = on ? '#ffd400' : '#d0142c'; g.fill();
+    g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+    g.fillStyle = on ? '#000' : '#fff'; g.font = '700 10px Inter,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(i + 1, x, y + .5);
+  });
+}
+function conectar(v) {
+  const cv = $('#cv-' + v); let drag = null;
+  const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, r]; };
+  cv.addEventListener('pointerdown', e => {
+    if (!editando[v]) return; e.preventDefault();
+    const [x, y, r] = pos(e), p = cur.puntos[v].p; let best = null, bd = 34;
+    for (const k in p) { const d = Math.hypot((p[k][0] - x) * r.width, (p[k][1] - y) * r.height); if (d < bd) { bd = d; best = k; } }
+    if (best) { drag = best; sel[v] = best; }
+    else { p[sel[v]] = [x, y]; const ids = VISTAS[v].pts.map(q => q[0]); sel[v] = ids[(ids.indexOf(sel[v]) + 1) % ids.length]; }
+    cv.setPointerCapture(e.pointerId); chips(v); dibujar(v);
+  });
+  cv.addEventListener('pointermove', e => { if (!drag) return; const [x, y] = pos(e); cur.puntos[v].p[drag] = [Math.min(Math.max(x, 0), 1), Math.min(Math.max(y, 0), 1)]; dibujar(v); });
+  cv.addEventListener('pointerup', () => { drag = null; chips(v); });
+}
+new ResizeObserver(() => Object.keys(VISTAS).forEach(dibujar)).observe($('main'));
+
+// ===================== Cámara en vivo =====================
+const cam = $('#camara'), video = cam.querySelector('video'), cuenta = $('#cam-cuenta');
+let flujo = null, vistaCam = null, lado = 'environment', temporizador = false;
+async function iniciarFlujo() {
+  detenerFlujo();
+  flujo = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: lado }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+  video.srcObject = flujo; video.classList.toggle('espejo', lado === 'user');
+  await video.play().catch(() => {});
+}
+function detenerFlujo() { if (flujo) flujo.getTracks().forEach(t => t.stop()); flujo = null; video.srcObject = null; }
+async function abrirCamara(v) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $(`#c-${v} input[type=file]`).click(); return; }
+  vistaCam = v;
+  lado = cur.pelo.quien === 'yo' ? 'user' : 'environment';
+  $('#cam-titulo').textContent = VISTAS[v].t;
+  cam.querySelectorAll('[data-guia]').forEach(g => { g.style.display = g.dataset.guia === v ? '' : 'none'; });
+  cam.hidden = false; document.body.classList.add('cam-abierta');
+  try { await iniciarFlujo(); }
+  catch (e) { cerrarCamara(); $('#ms-' + v).textContent = 'No se pudo abrir la cámara. Revisa el permiso de cámara del navegador para este sitio, o usa Galería.'; }
+}
+function cerrarCamara() { detenerFlujo(); cam.hidden = true; cuenta.hidden = true; document.body.classList.remove('cam-abierta'); }
+$('#cam-cerrar').addEventListener('click', cerrarCamara);
+$('#cam-girar').addEventListener('click', async () => { lado = lado === 'user' ? 'environment' : 'user'; try { await iniciarFlujo(); } catch (e) { /* una sola cámara */ } });
+$('#cam-temp').addEventListener('click', e => { temporizador = !temporizador; e.currentTarget.setAttribute('aria-pressed', String(temporizador)); });
+$('#cam-disparar').addEventListener('click', async () => {
+  if (!flujo || !video.videoWidth) return;
+  if (temporizador) {
+    cuenta.hidden = false;
+    for (let s = 3; s > 0; s--) { cuenta.textContent = s; await new Promise(r => setTimeout(r, 1000)); if (cam.hidden) return; }
+    cuenta.hidden = true;
+  }
+  cam.classList.add('flash'); setTimeout(() => cam.classList.remove('flash'), 160);
+  const c = document.createElement('canvas'); c.width = video.videoWidth; c.height = video.videoHeight;
+  c.getContext('2d').drawImage(video, 0, 0);
+  const v = vistaCam; cerrarCamara();
+  await ponerFoto(v, c);
+  const sig = { frontal: 'perfil', perfil: 'cenital' }[v];
+  if (sig && !cur.src[sig]) $('#c-' + sig).scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden && !cam.hidden) cerrarCamara(); });
+
+// ===================== Ficha =====================
+$('#btn-ver').addEventListener('click', () => {
+  if (!$('#nombre').value.trim()) { $('#estado').textContent = 'Escribe el nombre del cliente'; $('#nombre').focus(); return; }
+  mostrarFicha();
+});
+const urls = {};
+function urlFoto(v) { const b = cur.fotos[v]; if (!b) return null; if (!urls[v] || urls[v].b !== b) { if (urls[v]) URL.revokeObjectURL(urls[v].u); urls[v] = { b, u: URL.createObjectURL(b) }; } return urls[v].u; }
+function mostrarFicha() {
+  const r = medir(cur.puntos, cur.pelo, cur.comp); cur.res = r;
+  const fc = FACE[r.forma], ks = r.craneo && SKULL[r.craneo], li = a => a.map(x => `<li>${esc(x)}</li>`).join('');
+  const nombre = $('#nombre').value.trim(), fecha = cur.fecha ? new Date(cur.fecha) : new Date(), c = cur.comp;
+  $('#p-ficha').innerHTML = `<h2 class="titulo">${esc(nombre)}</h2>
+  <p class="ayuda" style="margin:0">${fecha.toLocaleDateString('es-CL', { day: '2-digit', month: 'short', year: 'numeric' })}${$('#tel').value ? ' · ' + esc($('#tel').value) : ''}</p>
+  <div class="fotos">${Object.keys(VISTAS).map(v => urlFoto(v) ? `<img src="${urlFoto(v)}" alt="Foto ${VISTAS[v].t}">` : '').join('')}</div>
+  <div class="kpis">
+    <div class="kpi"><small>Rostro</small><strong>${r.forma}</strong><span>largo/ancho ${r.rel}</span></div>
+    <div class="kpi"><small>Cráneo</small><strong>${r.craneo || 'Sin datos'}</strong><span>${r.ci == null ? 'falta perfil o desde arriba' : 'IC ' + r.ci}</span></div>
+    <div class="kpi"><small>Perfil</small><strong>${r.perfil ? r.perfil.t : 'Sin datos'}</strong><span>${r.perfil ? 'ángulo ' + r.perfil.ang + '°' : 'falta foto de perfil'}</span></div>
+    <div class="kpi"><small>Temperamento</small><strong>${r.temp[0]}</strong><span>${r.temp[1]}</span></div>
+  </div>
+  ${r.pelo.cm > 0 ? `<p class="nota">Pelo seco: se descontaron unos ${String(r.pelo.cm).replace('.', ',')} cm por lado. Precisión del cráneo: <b>${r.pelo.conf}</b>.${r.pelo.conf === 'baja' ? ' Para un resultado firme, repetir con el pelo mojado.' : ''}</p>` : ''}
+  <div class="acciones">
+    <button class="pri ancho" id="btn-guardar">${cur.id ? 'Guardar cambios' : 'Guardar en historial'}</button>
+    <button id="btn-editar">Editar puntos</button><button id="btn-compartir">Compartir</button>
+  </div>
+  <p class="msg" id="msg-ficha" aria-live="polite"></p>
+  <div class="card rec"><h3>Rostro ${r.forma.toLowerCase()}</h3><p class="ayuda" style="margin-top:0">${fc.d}</p>
+    <b>Corte</b><ul>${li(fc.c)}</ul><b>Barba</b><ul>${li(fc.b)}</ul>${fc.x.length ? `<b class="no">Evitar</b><ul>${li(fc.x)}</ul>` : ''}</div>
+  ${ks ? `<div class="card rec"><h3>Cráneo ${r.subtipo}</h3><p class="ayuda" style="margin-top:0">${ks.d}</p><ul>${li(ks.c)}</ul>${ks.x.length ? `<b class="no">Evitar</b><ul>${li(ks.x)}</ul>` : ''}</div>` : ''}
+  ${r.aj.length ? `<div class="card rec"><h3>Ajustes finos</h3><ul>${li(r.aj)}</ul></div>` : ''}
+  <div class="card rec"><h3>Tercios faciales</h3>
+    <div class="bar"><i style="width:${r.T[0]}%;background:var(--blue)"></i><i style="width:${r.T[1]}%;background:var(--ink)"></i><i style="width:${r.T[2]}%;background:var(--red)"></i></div>
+    <table><tr><td>Superior (pelo–entrecejo)</td><td class="n">${r.T[0].toFixed(0)} %</td></tr><tr><td>Medio (entrecejo–nariz)</td><td class="n">${r.T[1].toFixed(0)} %</td></tr><tr><td>Inferior (nariz–mentón)</td><td class="n">${r.T[2].toFixed(0)} %</td></tr></table>
+    <p class="ayuda">Ideal clásico: tres tercios iguales.</p></div>
+  ${c ? `<div class="card rec"><h3>Rasgos</h3><table>
+    <tr><td>Ojos</td><td>${c.ojos.clase}, inclinación ${c.ojos.inclClase}</td></tr>
+    <tr><td>Nariz</td><td>${c.nariz.clase}</td></tr>
+    <tr><td>Labios</td><td>${c.boca.labios}</td></tr>
+    <tr><td>Cejas</td><td>${c.cejas.forma}, ${c.cejas.dir}</td></tr>
+    <tr><td>Simetría</td><td>${c.simetria.clase} (${String(c.simetria.desv).replace('.', ',')} %)</td></tr></table></div>` : ''}
+  <div class="card rec"><h3>Proporciones</h3><table>
+    <tr><td>Frente / pómulos</td><td class="n">${r.fp}</td></tr><tr><td>Mandíbula / pómulos</td><td class="n">${r.mp}</td></tr>
+    ${r.ci != null ? `<tr><td>Índice cefálico (${esc(r.fuente)})</td><td class="n">${r.ci}</td></tr>` : ''}</table>
+    <p class="ayuda">Índice cefálico: menos de 76 dolicocéfalo, 76 a 80,9 mesocéfalo, 81 o más braquicéfalo. Es una aproximación desde fotos.</p></div>
+  <div class="card gris"><h3 style="font-size:19px;margin-bottom:8px">Notas del barbero</h3>
+    <textarea id="notas" rows="3" placeholder="Corte realizado, número de máquina, preferencias…">${esc(cur.notas)}</textarea></div>
+  ${cur.id ? `<button id="btn-borrar" style="width:100%;color:var(--red)">Borrar este análisis</button>` : ''}`;
+  $('#notas').addEventListener('input', e => { cur.notas = e.target.value; });
+  $('#btn-editar').addEventListener('click', () => ir('nuevo'));
+  $('#btn-guardar').addEventListener('click', guardar);
+  $('#btn-compartir').addEventListener('click', async e => {
+    const txt = fichaTexto(nombre, r, cur.notas);
+    try { if (navigator.share) await navigator.share({ title: 'Ficha de visagismo', text: txt }); else { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copiada'; } }
+    catch (err) { if (err.name !== 'AbortError') { try { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copiada'; } catch (x) { /* nada */ } } }
+  });
+  if ($('#btn-borrar')) $('#btn-borrar').addEventListener('click', borrar);
+  ir('ficha');
+}
+async function guardar() {
+  const m = $('#msg-ficha'), b = $('#btn-guardar'); b.disabled = true;
+  try {
+    const id = cur.id || ('a' + Date.now());
+    const reg = {
+      id, cliente: $('#nombre').value.trim(), telefono: $('#tel').value.trim(),
+      fecha: cur.fecha || new Date().toISOString(), actualizado: new Date().toISOString(),
+      notas: cur.notas, pelo: cur.pelo, puntos: cur.puntos, comp: cur.comp, resultado: cur.res, fotos: { ...cur.fotos },
+    };
+    await BD.guardar(reg);
+    cur.id = id; cur.fecha = reg.fecha;
+    m.textContent = 'Guardado en este celular.'; b.textContent = 'Guardar cambios';
+    registros = await BD.todos();
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  } catch (e) { m.textContent = 'No se pudo guardar: ' + (e.message || 'error'); }
+  b.disabled = false;
+}
+async function borrar(e) {
+  const b = e.currentTarget;
+  if (b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = 'Toca otra vez para borrar'; return; }
+  await BD.borrar(cur.id); registros = await BD.todos();
+  cur = nuevo(cur.pelo.quien); pintarPasos(); pintarLista(); ir('historial');
+}
+
+// ===================== Historial =====================
+const miniaturas = new Map();
+function mini(r) {
+  const b = r.fotos && r.fotos.frontal; if (!b) return null;
+  if (!miniaturas.has(r.id) || miniaturas.get(r.id).b !== b) miniaturas.set(r.id, { b, u: URL.createObjectURL(b) });
+  return miniaturas.get(r.id).u;
+}
+function pintarLista() {
+  const q = $('#buscar').value.trim().toLowerCase();
+  const rs = registros.slice().sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))
+    .filter(r => !q || (r.cliente || '').toLowerCase().includes(q) || (r.telefono || '').includes(q));
+  $('#clientes-dl').innerHTML = [...new Set(registros.map(r => r.cliente))].map(n => `<option value="${esc(n)}">`).join('');
+  if (!rs.length) { $('#lista').innerHTML = `<div class="vacio">${q ? 'Ningún cliente coincide con la búsqueda.' : 'Aún no hay análisis guardados.<br>Toca <b>Nuevo</b> para el primero.'}</div>`; return; }
+  $('#lista').innerHTML = rs.map(r => `<button type="button" class="item" data-abrir="${esc(r.id)}">
+    ${mini(r) ? `<img src="${mini(r)}" alt="">` : '<span class="ph"></span>'}
+    <span><b>${esc(r.cliente)}</b><small>${esc(r.resultado?.forma || '')}${r.resultado?.craneo ? ' · ' + esc(r.resultado.craneo) : ''}</small></span>
+    <time>${esc(new Date(r.fecha).toLocaleDateString('es-CL', { day: '2-digit', month: 'short' }))}</time></button>`).join('');
+  $('#lista').querySelectorAll('[data-abrir]').forEach(b => b.addEventListener('click', () => abrir(b.dataset.abrir)));
+}
+$('#buscar').addEventListener('input', pintarLista);
+async function abrir(id) {
+  const r = registros.find(x => x.id === id); if (!r) return;
+  cur = nuevo(); Object.assign(cur, { id, fecha: r.fecha, notas: r.notas || '', comp: r.comp || null, pelo: { ...cur.pelo, ...(r.pelo || {}) }, puntos: JSON.parse(JSON.stringify(r.puntos || {})), fotos: { ...(r.fotos || {}) } });
+  $('#nombre').value = r.cliente || ''; $('#tel').value = r.telefono || '';
+  for (const [v, b] of Object.entries(cur.fotos)) { try { cur.src[v] = await createImageBitmap(b); } catch (e) { delete cur.fotos[v]; } }
+  Object.keys(VISTAS).forEach(v => { editando[v] = false; sel[v] = VISTAS[v].pts[0][0]; });
+  pintarPasos(); mostrarFicha();
+}
+
+// ===================== Respaldo =====================
+const aDataURL = b => new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(b); });
+$('#btn-exportar').addEventListener('click', async () => {
+  const m = $('#msg-respaldo'); m.textContent = 'Preparando respaldo…';
+  const datos = [];
+  for (const r of registros) {
+    const fotos = {};
+    for (const [v, b] of Object.entries(r.fotos || {})) fotos[v] = await aDataURL(b);
+    datos.push({ ...r, fotos });
+  }
+  const blob = new Blob([JSON.stringify({ app: 'visagismo', version: 1, exportado: new Date().toISOString(), analisis: datos })], { type: 'application/json' });
+  const a = document.createElement('a'), hoy = new Date();
+  a.href = URL.createObjectURL(blob);
+  a.download = `visagismo-respaldo-${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  m.textContent = `Respaldo con ${datos.length} análisis descargado.`;
+});
+$('#inp-importar').addEventListener('change', async e => {
+  const f = e.target.files[0], m = $('#msg-respaldo'); e.target.value = ''; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (j.app !== 'visagismo' || !Array.isArray(j.analisis)) throw new Error('archivo no reconocido');
+    let n = 0;
+    for (const r of j.analisis) {
+      if (!r || typeof r.id !== 'string') continue;
+      const fotos = {};
+      for (const [v, d] of Object.entries(r.fotos || {})) if (typeof d === 'string' && d.startsWith('data:image/')) fotos[v] = await (await fetch(d)).blob();
+      await BD.guardar({ ...r, fotos }); n++;
+    }
+    registros = await BD.todos(); pintarLista();
+    m.textContent = `Se importaron ${n} análisis.`;
+  } catch (err) { m.textContent = 'No se pudo importar: ' + err.message; }
+});
+
+// ===================== Instalación y modo sin conexión =====================
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(e => console.warn('SW', e));
+{
+  const banda = $('#banda-instalar'), btn = $('#btn-instalar');
+  const leer = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const instalada = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  let aviso = null;
+  if (!instalada && leer('vis-banda') !== 'no') {
+    addEventListener('beforeinstallprompt', e => { e.preventDefault(); aviso = e; banda.hidden = false; });
+    if (/iphone|ipad|ipod/i.test(navigator.userAgent)) { $('#txt-instalar').textContent = 'Para instalar: toca Compartir y luego "Agregar a inicio".'; btn.hidden = true; banda.hidden = false; }
+  }
+  btn.addEventListener('click', async () => { if (!aviso) return; aviso.prompt(); await aviso.userChoice; aviso = null; banda.hidden = true; });
+  $('#btn-cerrar-inst').addEventListener('click', () => { banda.hidden = true; try { localStorage.setItem('vis-banda', 'no'); } catch (e) { /* nada */ } });
+}
+
+// ===================== Inicio =====================
+pintarPasos();
+BD.abrir().then(async () => { registros = await BD.todos(); pintarLista(); })
+  .catch(() => { $('#lista').innerHTML = '<div class="vacio">Este navegador no permite guardar datos (¿modo incógnito?). Puedes analizar, pero no se guardará el historial.</div>'; });

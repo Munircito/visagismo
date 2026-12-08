@@ -1,0 +1,342 @@
+// Visagismo Pro — cálculo puro: puntos, geometría sobre máscaras, medición y recomendaciones.
+// Sin DOM ni MediaPipe: se puede probar con Node.
+
+export const VISTAS = {
+  frontal: {
+    t: 'Frontal', ob: true, h: 'De frente, mirada a la cámara, sin inclinar la cabeza.',
+    pts: [['hair', 'Nacimiento del pelo', .5, .17], ['gl', 'Entrecejo', .5, .35], ['sn', 'Base de la nariz', .5, .52], ['me', 'Mentón', .5, .72],
+      ['ftL', 'Frente izq.', .37, .27], ['ftR', 'Frente der.', .63, .27], ['zyL', 'Pómulo izq.', .3, .42], ['zyR', 'Pómulo der.', .7, .42],
+      ['goL', 'Mandíbula izq.', .35, .63], ['goR', 'Mandíbula der.', .65, .63], ['euL', 'Cráneo izq.', .24, .34], ['euR', 'Cráneo der.', .76, .34]],
+    lin: [['hair', 'me'], ['ftL', 'ftR'], ['zyL', 'zyR'], ['goL', 'goR'], ['euL', 'euR']], hz: ['hair', 'gl', 'sn', 'me'],
+  },
+  perfil: {
+    t: 'Perfil', h: 'De lado exacto (90°), oreja visible, mirando al frente.',
+    pts: [['gl', 'Entrecejo', .3, .38], ['op', 'Nuca (más atrás)', .78, .42], ['sn', 'Base de la nariz', .3, .55], ['me', 'Mentón', .34, .75]],
+    lin: [['gl', 'op'], ['gl', 'sn'], ['sn', 'me']], hz: [],
+  },
+  cenital: {
+    t: 'Desde arriba', h: 'Cliente sentado; foto desde encima, frente hacia arriba de la imagen.',
+    pts: [['fr', 'Frente', .5, .14], ['bk', 'Nuca', .5, .86], ['lL', 'Lado izq.', .24, .5], ['lR', 'Lado der.', .76, .5]],
+    lin: [['fr', 'bk'], ['lL', 'lR']], hz: [],
+  },
+};
+
+export function plantilla(v, w, h) {
+  return { w, h, auto: false, p: Object.fromEntries(VISTAS[v].pts.map(([k, , x, y]) => [k, [x, y]])) };
+}
+export function normalizar(px, w, h) {
+  const c = x => Math.min(Math.max(x, 0), 1);
+  return { w, h, auto: true, p: Object.fromEntries(Object.entries(px).map(([k, [x, y]]) => [k, [+c(x / w).toFixed(5), +c(y / h).toFixed(5)]])) };
+}
+
+// ---------------- Pelo seco ----------------
+export const OPC = {
+  quien: [['barbero', 'El barbero'], ['yo', 'Yo mismo (selfie)']],
+  largo: [['mojado', 'Mojado o con gorro', '', 0], ['rapado', 'Rapado', '≤1 cm', 0.4], ['corto', 'Corto', '1–3 cm', 1.2], ['medio', 'Medio', '3–7 cm', 2.5], ['largo', 'Largo', '+7 cm', 4]],
+  textura: [['liso', 'Liso', 1], ['ondulado', 'Ondulado', 1.35], ['rizado', 'Rizado o afro', 1.9]],
+};
+export function grosorPelo(pe) {
+  const l = OPC.largo.find(o => o[0] === pe.largo) || OPC.largo[0];
+  const t = OPC.textura.find(o => o[0] === pe.textura) || OPC.textura[0];
+  const f = l[0] === 'mojado' || l[0] === 'rapado' ? 1 : t[2];
+  return +(l[3] * f).toFixed(1);
+}
+const CM_ENTRECEJO_NARIZ = 6.3, CM_LARGO_CRANEO = 19; // promedios de adulto, solo para pasar cm a píxeles
+
+// ---------------- Clasificación ----------------
+const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+export function forma(L, W, F, J) {
+  const r = L / W, f = F / W, j = J / W;
+  if (f >= .9 && j < .75) return 'Corazón';
+  if (f < .8 && j < .78) return 'Diamante';
+  if (J > F * 1.06) return 'Triangular';
+  if (j >= .88) return r >= 1.38 ? 'Rectangular' : 'Cuadrada';
+  return r >= 1.5 ? 'Alargada' : r >= 1.25 ? 'Ovalada' : 'Redonda';
+}
+export function craneo(ci) {
+  if (ci == null) return [null, null];
+  if (ci < 76) return ['Dolicocéfalo', ci >= 71 ? 'dolicocéfalo' : 'hiperdolicocéfalo'];
+  if (ci < 81) return ['Mesocéfalo', 'mesocéfalo'];
+  return ['Braquicéfalo', ci < 85.5 ? 'braquicéfalo' : 'hiperbraquicéfalo'];
+}
+// Ángulo de convexidad facial G-Sn-Pg; el sentido sale de dónde está la nuca.
+export function anguloPerfil(gl, sn, me, op) {
+  const a = Math.atan2(gl[1] - sn[1], gl[0] - sn[0]), b = Math.atan2(me[1] - sn[1], me[0] - sn[0]);
+  let ang = Math.abs(a - b) * 180 / Math.PI;
+  if (ang > 180) ang = 360 - ang;
+  const dir = op[0] > gl[0] ? 1 : -1;
+  const cruz = (me[0] - gl[0]) * (sn[1] - gl[1]) - (me[1] - gl[1]) * (sn[0] - gl[0]);
+  if (cruz * dir <= 0) ang = 360 - ang;
+  return { ang: +ang.toFixed(1), t: ang < 165 ? 'Convexo' : ang > 180 ? 'Cóncavo' : 'Recto' };
+}
+
+const aPx = q => Object.fromEntries(Object.entries(q.p).map(([k, [x, y]]) => [k, [x * q.w, y * q.h]]));
+
+export function medir(puntos, pelo = { largo: 'mojado', textura: 'liso' }, comp = null) {
+  const f = aPx(puntos.frontal);
+  const L = D(f.hair, f.me), W = D(f.zyL, f.zyR), F = D(f.ftL, f.ftR), J = D(f.goL, f.goR), H = D(f.euL, f.euR);
+  const ef = D(f.gl, f.sn) || 1;
+  const t1 = Math.abs(f.gl[1] - f.hair[1]), t2 = Math.abs(f.sn[1] - f.gl[1]), t3 = Math.abs(f.me[1] - f.sn[1]), tt = t1 + t2 + t3 || 1;
+  const T = [t1 / tt * 100, t2 / tt * 100, t3 / tt * 100].map(x => +x.toFixed(1));
+  const sh = forma(L, W, F, J);
+  const tp = grosorPelo(pelo);
+  const Hc = Math.max(H - 2 * tp * (ef / CM_ENTRECEJO_NARIZ), W * .8);
+
+  let ci = null, fuente = '', perfil = null, occ = null;
+  if (puntos.perfil) {
+    const s = aPx(puntos.perfil), es = D(s.gl, s.sn) || 1;
+    const len = Math.max(D(s.gl, s.op) - tp * (es / CM_ENTRECEJO_NARIZ), es * 2);
+    perfil = anguloPerfil(s.gl, s.sn, s.me, s.op);
+    occ = +(len / es).toFixed(2);
+    if (!puntos.cenital) { ci = (Hc / ef) / (len / es) * 100; fuente = 'frontal + perfil (estimado)'; }
+  }
+  if (puntos.cenital) {
+    const t = aPx(puntos.cenital), Lm = D(t.fr, t.bk) || 1, Wm = D(t.lL, t.lR), cpx = Lm / (CM_LARGO_CRANEO + 2 * tp);
+    ci = Math.max(Wm - 2 * tp * cpx, Wm * .75) / Math.max(Lm - 2 * tp * cpx, Lm * .8) * 100;
+    fuente = 'foto desde arriba';
+  }
+  const [cr, sub] = craneo(ci);
+  return {
+    forma: sh, rel: +(L / W).toFixed(2), fp: +(F / W).toFixed(2), mp: +(J / W).toFixed(2),
+    T, ci: ci == null ? null : +ci.toFixed(1), fuente, craneo: cr, subtipo: sub, perfil, occ,
+    pelo: { ...pelo, cm: tp, conf: tp === 0 ? 'alta' : tp <= 1.5 ? 'media' : 'baja' },
+    temp: TEMP[sh], aj: ajustes(T, perfil, occ, comp),
+  };
+}
+
+// ---------------- Rasgos desde la malla de 478 puntos ----------------
+const I = { nasion: 168, glabela: 9, subnasal: 2, menton: 152, frenteAlta: 10, pomA: 234, pomB: 454, manA: 172, manB: 397, frA: 54, frB: 284 };
+const ang = (i, e) => Math.atan2(i[1] - e[1], Math.abs(e[0] - i[0])) * 180 / Math.PI;
+
+export function componentes(lm) {
+  const P = i => lm[i];
+  const ancho = D(P(234), P(454)), alto = D(P(168), P(152));
+  const inter = D(P(133), P(362)), ojo = (D(P(33), P(133)) + D(P(362), P(263))) / 2, ro = inter / ojo;
+  const tilt = (ang(P(133), P(33)) + ang(P(362), P(263))) / 2;
+  const nariz = D(P(64), P(294)), rn = nariz / inter;
+  const boca = D(P(61), P(291)), sup = D(P(0), P(13)), inf = D(P(14), P(17)), gros = (sup + inf) / boca;
+  const ceja = (ang(P(107), P(70)) + ang(P(336), P(300))) / 2;
+  const arco = (i, p, e) => {
+    const a = P(i), b = P(p), c = P(e), l = D(a, c) || 1;
+    return Math.abs((c[0] - a[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (c[1] - a[1])) / l / l;
+  };
+  const ar = (arco(107, 105, 70) + arco(336, 334, 300)) / 2;
+  const m0 = P(168), m1 = P(152), n = D(m0, m1) || 1, u = [(m1[0] - m0[0]) / n, (m1[1] - m0[1]) / n];
+  const pares = [[33, 263], [133, 362], [61, 291], [234, 454], [172, 397], [70, 300], [64, 294], [105, 334]];
+  const asim = pares.reduce((s, [a, b]) => {
+    const v = [P(a)[0] - m0[0], P(a)[1] - m0[1]], d = v[0] * u[0] + v[1] * u[1];
+    const r = [m0[0] + 2 * d * u[0] - v[0], m0[1] + 2 * d * u[1] - v[1]];
+    return s + D(r, P(b)) / ancho * 100;
+  }, 0) / pares.length;
+  const r2 = x => +x.toFixed(2);
+  return {
+    ojos: { rel: r2(ro), clase: ro < .9 ? 'juntos' : ro > 1.12 ? 'separados' : 'proporcionados', incl: +tilt.toFixed(1), inclClase: tilt > 4 ? 'ascendente' : tilt < -2 ? 'descendente' : 'neutra' },
+    nariz: { rel: r2(rn), clase: rn < .9 ? 'angosta' : rn > 1.15 ? 'ancha' : 'proporcionada', largo: r2(D(P(168), P(2)) / alto) },
+    boca: { relNariz: r2(boca / nariz), grosor: r2(gros), labios: gros < .26 ? 'finos' : gros > .42 ? 'gruesos' : 'medios' },
+    cejas: { incl: +ceja.toFixed(1), dir: ceja > 6 ? 'ascendentes' : ceja < -3 ? 'descendentes' : 'rectas', forma: ar > .12 ? 'arqueadas' : 'rectas' },
+    simetria: { desv: +asim.toFixed(1), clase: asim < 3 ? 'alta' : asim < 6 ? 'media' : 'marcada' },
+  };
+}
+
+// ---------------- Geometría sobre máscaras (Uint8Array w*h, 1 = cabeza) ----------------
+export const CLASE = { FONDO: 0, PELO: 1, PIEL_CUERPO: 2, PIEL_CARA: 3, ROPA: 4, OTROS: 5 };
+
+export function mascara(clases, w, h, incluir) {
+  const m = new Uint8Array(w * h);
+  for (let i = 0; i < m.length; i++) m[i] = incluir.includes(clases[i]) ? 1 : 0;
+  return m;
+}
+// Deja solo la región conectada que contiene la semilla (o la más cercana a ella)
+export function region(m, w, h, sx, sy) {
+  sx = Math.round(sx); sy = Math.round(sy);
+  let seed = -1;
+  if (sx >= 0 && sx < w && sy >= 0 && sy < h && m[sy * w + sx]) seed = sy * w + sx;
+  if (seed < 0) {
+    let best = Infinity;
+    for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) if (m[y * w + x]) {
+      const d = (x - sx) ** 2 + (y - sy) ** 2; if (d < best) { best = d; seed = y * w + x; }
+    }
+  }
+  const out = new Uint8Array(w * h);
+  if (seed < 0) return out;
+  const pila = [seed]; out[seed] = 1;
+  while (pila.length) {
+    const i = pila.pop(), x = i % w, y = (i / w) | 0;
+    if (x > 0 && m[i - 1] && !out[i - 1]) { out[i - 1] = 1; pila.push(i - 1); }
+    if (x < w - 1 && m[i + 1] && !out[i + 1]) { out[i + 1] = 1; pila.push(i + 1); }
+    if (y > 0 && m[i - w] && !out[i - w]) { out[i - w] = 1; pila.push(i - w); }
+    if (y < h - 1 && m[i + w] && !out[i + w]) { out[i + w] = 1; pila.push(i + w); }
+  }
+  return out;
+}
+export function tramo(m, w, y, cx) {
+  cx = Math.round(cx);
+  if (cx < 0 || cx >= w || !m[y * w + cx]) return null;
+  let a = cx, b = cx;
+  while (a > 0 && m[y * w + a - 1]) a--;
+  while (b < w - 1 && m[y * w + b + 1]) b++;
+  return [a, b];
+}
+export function anchoMaximo(m, w, h, cx, y0, y1) {
+  let mejor = null;
+  for (let y = Math.max(0, Math.floor(Math.min(y0, y1))); y <= Math.min(h - 1, Math.floor(Math.max(y0, y1))); y++) {
+    const t = tramo(m, w, y, cx);
+    if (t && (!mejor || t[1] - t[0] > mejor[1] - mejor[0])) mejor = [t[0], t[1], y];
+  }
+  return mejor;
+}
+// Sube desde (x, y) mientras la clase sea `interior`; devuelve [y_borde, clase_encontrada]
+export function bordeVertical(clases, w, x, y, interior, paso = 3) {
+  x = Math.round(x);
+  let fuera = 0;
+  for (let yy = Math.floor(y); yy >= 0; yy--) {
+    const c = clases[yy * w + x];
+    fuera = c !== interior ? fuera + 1 : 0;
+    if (fuera === paso) return [yy + paso - 1, clases[(yy + paso - 1) * w + x]];
+  }
+  return null;
+}
+export function extremo(m, w, h, y0, y1, hacia) {
+  let mejor = null;
+  for (let y = Math.max(0, Math.floor(Math.min(y0, y1))); y <= Math.min(h - 1, Math.floor(Math.max(y0, y1))); y++) {
+    const fila = y * w;
+    if (hacia === 'min') { for (let x = 0; x < w; x++) if (m[fila + x]) { if (!mejor || x < mejor[0]) mejor = [x, y]; break; } }
+    else { for (let x = w - 1; x >= 0; x--) if (m[fila + x]) { if (!mejor || x > mejor[0]) mejor = [x, y]; break; } }
+  }
+  return mejor;
+}
+export function contornoFrontal(m, w, h, y0, y1, miraIzq) {
+  const out = [];
+  for (let y = Math.max(0, Math.floor(Math.min(y0, y1))); y <= Math.min(h - 1, Math.floor(Math.max(y0, y1))); y++) {
+    const fila = y * w;
+    if (miraIzq) { for (let x = 0; x < w; x++) if (m[fila + x]) { out.push([x, y]); break; } }
+    else { for (let x = w - 1; x >= 0; x--) if (m[fila + x]) { out.push([x, y]); break; } }
+  }
+  return out;
+}
+export function ejes(m, w, h) {
+  let n = 0, sx = 0, sy = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (m[y * w + x]) { n++; sx += x; sy += y; }
+  if (n < 50) return null;
+  const cx = sx / n, cy = sy / n;
+  let xx = 0, yy = 0, xy = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (m[y * w + x]) { const dx = x - cx, dy = y - cy; xx += dx * dx; yy += dy * dy; xy += dx * dy; }
+  const th = 0.5 * Math.atan2(2 * xy, xx - yy);
+  let u = [Math.cos(th), Math.sin(th)], v = [-u[1], u[0]];
+  const proy = (e) => {
+    let mn = Infinity, mx = -Infinity;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (m[y * w + x]) { const p = (x - cx) * e[0] + (y - cy) * e[1]; if (p < mn) mn = p; if (p > mx) mx = p; }
+    return [mn, mx];
+  };
+  let [a0, a1] = proy(u), [b0, b1] = proy(v);
+  if (a1 - a0 < b1 - b0) { [u, v] = [v, u]; [a0, a1, b0, b1] = [b0, b1, a0, a1]; }
+  const pt = (e, t) => [cx + e[0] * t, cy + e[1] * t];
+  return { a1: pt(u, a0), a2: pt(u, a1), b1: pt(v, b0), b2: pt(v, b1) };
+}
+
+// ---------------- Puntos desde detecciones ----------------
+export function frontalDesde(lm, clases, w, h) {
+  // lm: 478 [x,y] en píxeles; clases: Uint8Array w*h o null
+  const P = i => lm[i], avisos = [];
+  const gl = P(I.glabela), sn = P(I.subnasal), me = P(I.menton), fa = P(I.frenteAlta);
+  const cx = (P(I.nasion)[0] + me[0]) / 2, lr = (a, b) => a[0] <= b[0] ? [a, b] : [b, a];
+  let hair = null, eu = null;
+  if (clases) {
+    const b = bordeVertical(clases, w, fa[0], fa[1], CLASE.PIEL_CARA);
+    if (b && b[1] === CLASE.PELO) hair = [fa[0], b[0]];
+    else if (b) avisos.push('No se ve línea de pelo (calvicie o pelo muy corto): nacimiento del pelo estimado.');
+  }
+  if (!hair) hair = [gl[0], gl[1] - (me[1] - sn[1])];
+  if (clases) {
+    const cab = region(mascara(clases, w, h, [CLASE.PELO, CLASE.PIEL_CARA]), w, h, cx, gl[1]);
+    const fila = anchoMaximo(cab, w, h, cx, hair[1] - (gl[1] - hair[1]) * .6, gl[1]);
+    if (fila) eu = [[fila[0], fila[2]], [fila[1], fila[2]]];
+  }
+  if (!eu) {
+    const [zl, zr] = lr(P(I.pomA), P(I.pomB)), m = (zr[0] - zl[0]) / 2 * 1.12, y = gl[1] - (me[1] - sn[1]) * .15;
+    eu = [[cx - m, y], [cx + m, y]];
+    avisos.push('Ancho del cráneo estimado: revisa los puntos 11 y 12.');
+  }
+  const [ftL, ftR] = lr(P(I.frA), P(I.frB)), [zyL, zyR] = lr(P(I.pomA), P(I.pomB)), [goL, goR] = lr(P(I.manA), P(I.manB)), [euL, euR] = lr(eu[0], eu[1]);
+  return { puntos: normalizar({ hair, gl, sn, me, ftL, ftR, zyL, zyR, goL, goR, euL, euR }, w, h), comp: componentes(lm), avisos };
+}
+
+export function perfilDesde(cab, w, h, ojoY, bocaY, nariz, oreja) {
+  const miraIzq = nariz[0] < oreja[0], d = bocaY - ojoY;
+  if (d <= 4) return null;
+  const fr = miraIzq ? 'min' : 'max', at = miraIzq ? 'max' : 'min';
+  const gl = extremo(cab, w, h, ojoY - .6 * d, ojoY, fr);
+  const punta = extremo(cab, w, h, ojoY, bocaY, fr);
+  const me = extremo(cab, w, h, bocaY, bocaY + 1.3 * d, fr);
+  const op = extremo(cab, w, h, ojoY - 1.6 * d, bocaY, at);
+  if (!gl || !punta || !me || !op) return null;
+  const c = contornoFrontal(cab, w, h, punta[1], bocaY - .1 * d, miraIzq);
+  const sn = c.length ? c.reduce((a, p) => (miraIzq ? p[0] > a[0] : p[0] < a[0]) ? p : a) : [punta[0], punta[1] + .3 * d];
+  return normalizar({ gl, op, sn, me }, w, h);
+}
+
+export function cenitalDesde(cab, w, h) {
+  const e = ejes(cab, w, h);
+  if (!e) return null;
+  const [fr, bk] = e.a1[1] <= e.a2[1] ? [e.a1, e.a2] : [e.a2, e.a1];
+  const [lL, lR] = e.b1[0] <= e.b2[0] ? [e.b1, e.b2] : [e.b2, e.b1];
+  return normalizar({ fr, bk, lL, lR }, w, h);
+}
+
+// ---------------- Recomendaciones ----------------
+export const FACE = {
+  'Ovalada': { d: 'Proporcionada: pómulos lo más ancho; frente y mandíbula algo más angostas.', c: ['Casi todo funciona: pompadour, quiff, crop texturizado, undercut, raya al lado', 'Se puede jugar con el largo arriba sin compensar'], b: ['Cualquier estilo; líneas de mejilla y cuello limpias'], x: ['Flequillos pesados que tapen la frente'] },
+  'Redonda': { d: 'Largo y ancho parecidos, mandíbula suave.', c: ['Volumen arriba y laterales cortos (fade medio o alto) para alargar', 'Quiff, pompadour, faux hawk o raya marcada'], b: ['Más largo en el mentón y mejillas perfiladas: candado, barba en punta'], x: ['Volumen a los lados', 'Cortes tipo casco', 'Flequillo recto'] },
+  'Cuadrada': { d: 'Frente, pómulos y mandíbula de ancho parecido; ángulos marcados.', c: ['Crop francés texturizado, buzz cut, side part clásico, taper', 'Algo de largo arriba con textura suaviza los ángulos'], b: ['Corta y pareja, o redondeada en el mentón para suavizar'], x: ['Laterales voluminosos'] },
+  'Rectangular': { d: 'Larga, con frente, pómulos y mandíbula de ancho similar.', c: ['No sumar altura: crop, flequillo o textura hacia adelante', 'Laterales con taper bajo o tijera'], b: ['Completa, con volumen en los lados'], x: ['Pompadour alto', 'Fade alto', 'Barba larga en el mentón'] },
+  'Alargada': { d: 'Bastante más larga que ancha, mandíbula suave.', c: ['Flequillo, crop o largo medio hacia adelante', 'Laterales con algo de largo (taper bajo)'], b: ['Completa y llena en los lados; mentón corto'], x: ['Altura extra arriba', 'Perilla larga'] },
+  'Corazón': { d: 'Frente ancha y mentón angosto.', c: ['Largo medio con textura, flequillo ladeado', 'Laterales no tan cortos'], b: ['Volumen en mentón y mandíbula para equilibrar la frente'], x: ['Mucho volumen arriba con laterales al cero'] },
+  'Diamante': { d: 'Pómulos marcados y anchos; frente y mentón angostos.', c: ['Volumen o flequillo en la frente y algo de ancho en las sienes', 'Textura suelta, largo medio'], b: ['Volumen en el mentón'], x: ['Laterales al cero', 'Puntas hacia arriba'] },
+  'Triangular': { d: 'Mandíbula más ancha que la frente.', c: ['Volumen arriba y en las sienes: quiff, textura', 'Laterales con algo de largo sobre la oreja'], b: ['Corta y perfilada en la mandíbula'], x: ['Rapado alto con volumen abajo'] },
+};
+export const SKULL = {
+  'Dolicocéfalo': { d: 'Cráneo largo y angosto, nuca prominente.', c: ['Volumen lateral (taper bajo o tijera) para dar ancho', 'Poca altura arriba; textura hacia adelante acorta visualmente', 'La nuca puede ir más corta'], x: ['Laterales al cero con mucho alto arriba'] },
+  'Mesocéfalo': { d: 'Cráneo de proporción media.', c: ['Admite casi cualquier corte: manda la forma del rostro'], x: [] },
+  'Braquicéfalo': { d: 'Cráneo ancho y corto, nuca más plana.', c: ['Volumen en la parte superior y la coronilla', 'Laterales cortos (fade o taper) para estrechar', 'Algo de largo en coronilla y nuca para disimular el occipital plano'], x: ['Nuca rapada al cero con línea alta', 'Volumen a los lados'] },
+};
+export const TEMP = {
+  'Cuadrada': ['Colérico', 'líneas rectas y verticales: fuerza y liderazgo'], 'Rectangular': ['Colérico', 'líneas rectas y verticales: fuerza y liderazgo'],
+  'Alargada': ['Melancólico', 'líneas curvas verticales: sensibilidad'], 'Ovalada': ['Melancólico-sanguíneo', 'líneas curvas equilibradas: armonía'],
+  'Redonda': ['Fleumático', 'líneas curvas horizontales: calma y cercanía'], 'Corazón': ['Sanguíneo', 'líneas inclinadas: dinamismo'],
+  'Diamante': ['Sanguíneo', 'líneas angulares: energía'], 'Triangular': ['Sanguíneo-colérico', 'base ancha: firmeza'],
+};
+function ajustes(T, perfil, occ, c) {
+  const a = [];
+  if (T[0] > 36) a.push('Frente amplia: flequillo o textura hacia adelante; evitar peinar todo hacia atrás.');
+  if (T[0] < 29) a.push('Frente corta: peinados hacia arriba o atrás despejan y equilibran.');
+  if (T[2] > 37) a.push('Tercio inferior largo: barba corta en el mentón y más llena a los lados.');
+  if (T[2] < 30) a.push('Tercio inferior corto: dejar largo en el mentón (candado, barba en punta).');
+  if (perfil && perfil.t === 'Convexo') a.push('Perfil convexo (mentón atrás): más largo de barba en el mentón para proyectarlo.');
+  if (perfil && perfil.t === 'Cóncavo') a.push('Perfil cóncavo (mentón adelantado): mentón corto y volumen lateral.');
+  if (occ != null && occ < 2.6) a.push('Nuca poco proyectada: más largo en coronilla y nuca; evitar rapar alto atrás.');
+  if (c) {
+    if (c.ojos.clase === 'separados') a.push('Ojos separados: cejas perfiladas hacia el centro y bigote bien definido al medio.');
+    if (c.ojos.clase === 'juntos') a.push('Ojos juntos: despejar el entrecejo y dar algo de ancho en las sienes.');
+    if (c.nariz.clase === 'ancha') a.push('Nariz ancha: un bigote algo más ancho que la nariz la equilibra.');
+    if (c.simetria.clase === 'marcada') a.push('Asimetría marcada: raya al lado del lado más alto y degradados ajustados a cada lado.');
+  }
+  return a;
+}
+
+export function fichaTexto(nombre, r, notas = '') {
+  const fc = FACE[r.forma], ks = r.craneo && SKULL[r.craneo];
+  return [
+    `Ficha de visagismo — ${nombre}`,
+    `Rostro: ${r.forma} (largo/ancho ${r.rel})`,
+    `Cráneo: ${r.craneo ? r.craneo + ' · IC ' + r.ci : 'sin datos'}${r.pelo && r.pelo.cm > 0 ? ' (pelo seco, precisión ' + r.pelo.conf + ')' : ''}`,
+    `Perfil: ${r.perfil ? r.perfil.t : 'sin datos'}`,
+    `Tercios: ${r.T.map(x => x.toFixed(0) + '%').join(' / ')}`,
+    `Temperamento: ${r.temp[0]}`,
+    `Corte: ${fc.c.concat(ks ? ks.c : []).join('; ')}`,
+    `Barba: ${fc.b.join('; ')}`,
+    `Evitar: ${fc.x.concat(ks ? ks.x : []).join('; ')}`,
+    r.aj.length ? 'Ajustes: ' + r.aj.join(' ') : '',
+    notas ? 'Notas: ' + notas : '',
+  ].filter(Boolean).join('\n');
+}

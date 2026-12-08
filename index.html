@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141414">
+<meta name="description" content="Análisis de rostro y cráneo para recomendar corte y barba.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Visagismo">
+<title>Visagismo Pro</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111214);--ink:light-dark(#141414,#f1f1f1);--mut:light-dark(#5d6168,#a3a8b0);--line:light-dark(#e2e3e6,#2b2e33);--card:light-dark(#f5f5f6,#1a1c20);--red:#d0142c;--blue:light-dark(#2457a6,#7aa7ee);--warn:light-dark(#fff6e0,#2b2412)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+h1,h2,h3{font-family:Archivo,system-ui,sans-serif;font-weight:800;line-height:1.1;text-wrap:balance;margin:0}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:600 15px Inter,sans-serif;min-height:46px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;position:relative;text-decoration:none}
+.pri{background:var(--red);border-color:var(--red);color:#fff}
+button:disabled{opacity:.45}
+button:focus-visible,.btn:focus-within,input:focus-visible,textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+input,textarea{font:16px Inter,sans-serif;width:100%;min-height:46px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.wrap{max-width:720px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-left))}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.top{background:#141414;color:#fff;position:sticky;top:0;z-index:10;overflow:hidden;padding-top:env(safe-area-inset-top)}
+.top::after{content:"";position:absolute;right:-28px;top:0;bottom:0;width:56px;background:repeating-linear-gradient(135deg,var(--red) 0 12px,#fff 12px 24px,#2457a6 24px 36px,#fff 36px 48px)}
+.top .wrap{display:flex;align-items:center;min-height:56px;padding-right:48px;gap:10px}
+.top h1{font-size:20px;flex:1}.top small{opacity:.7;font-size:13px}
+.banda{background:var(--warn);font-size:14px;padding:10px 16px;display:flex;gap:10px;align-items:center}
+.banda span{flex:1}.banda button{min-height:38px}
+
+.pant{padding:18px 0 24px}
+.titulo{font-size:28px;margin:4px 0 6px}
+.ayuda{font-size:14px;color:var(--mut);margin:4px 0 12px}
+.card{border:1px solid var(--line);border-radius:16px;padding:16px;background:var(--bg);margin-bottom:14px}
+.card.gris{background:var(--card)}
+.cab{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.cab h2{font-size:22px}.cab h2 b{color:var(--red)}
+.tag{font-size:12px;font-weight:600;color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:2px 10px}
+.ok{border-color:var(--red)}.ok .tag{background:var(--red);border-color:var(--red);color:#fff}
+.btns{display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-top:10px}
+.btns.dos{grid-template-columns:1fr 1fr}
+.btns input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.cv{display:block;width:100%;border-radius:12px;background:#000;margin-top:10px;touch-action:pan-y}
+.cv.ed{touch-action:none;outline:3px solid var(--red);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{min-height:38px;padding:0 11px;font-size:13px;border-radius:99px}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.msg{font-size:13px;color:var(--mut);margin-top:8px}
+.fijo{position:sticky;bottom:calc(72px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line);padding:12px 0;display:flex;gap:10px;align-items:center;z-index:4}
+.fijo span{flex:1;font-size:14px;color:var(--mut)}
+.campo{margin-bottom:12px}.campo label,.lbl{display:block;font-weight:600;font-size:14px;margin-bottom:4px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{min-height:40px;padding:0 12px;font-size:14px;border-radius:99px;background:var(--bg)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg small{font-weight:400;opacity:.75;margin-left:4px}
+
+.item{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;text-align:left;padding:10px;border-radius:14px;margin-bottom:8px;min-height:72px}
+.item img,.item .ph{width:56px;height:56px;border-radius:10px;object-fit:cover;background:var(--line)}
+.item b{display:block;font-size:16px}.item small{color:var(--mut);font-size:13px}
+.item time{font-size:12px;color:var(--mut);white-space:nowrap}
+.vacio{text-align:center;padding:36px 16px;color:var(--mut)}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+.kpi{background:var(--card);border-radius:14px;padding:12px}
+.kpi small{display:block;color:var(--mut);font-size:12px}
+.kpi strong{display:block;font:800 clamp(19px,5.4vw,26px)/1.1 Archivo,sans-serif;margin:3px 0}
+.kpi span{font-size:12px;color:var(--mut)}
+.rec h3{font-size:19px;margin-bottom:6px}.rec ul{margin:4px 0 10px;padding-left:20px}.rec li{margin:3px 0}
+.no{color:var(--red)}
+table{width:100%;border-collapse:collapse;font-size:14px}td{padding:8px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;display:flex;margin:8px 0}.bar i{display:block;height:100%}
+.fotos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.fotos img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:10px;background:var(--line)}
+.acciones{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.acciones .ancho{grid-column:1/-1}
+.nota{background:var(--card);padding:10px 12px;border-radius:12px;font-size:13px;color:var(--mut)}
+
+.tab{position:fixed;left:0;right:0;bottom:0;z-index:20;background:#141414;display:flex;justify-content:space-around;padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+.tab button{flex:1;flex-direction:column;gap:2px;background:none;border:0;color:#fff;opacity:.65;font-size:12px;min-height:54px;border-radius:10px}
+.tab button.on{opacity:1}
+.tab svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tab .nv svg{background:var(--red);border-radius:10px;padding:3px;width:34px;height:30px}
+
+.camara{position:fixed;inset:0;z-index:100;background:#000;color:#fff}
+.camara video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.camara video.espejo{transform:scaleX(-1)}
+.camara .guia{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.guia ellipse,.guia path,.guia line,.guia circle{fill:none;stroke:#fff;vector-effect:non-scaling-stroke;stroke-width:2.5px;opacity:.9}
+.guia .punteada{stroke-dasharray:6 6;opacity:.7}.guia .lleno{fill:#d0142c}
+.guia text{fill:#fff;font:600 3.6px Inter,sans-serif;text-anchor:middle;paint-order:stroke;stroke:rgba(0,0,0,.6);stroke-width:.8px}
+.cam-sup,.cam-inf{position:absolute;left:0;right:0;display:flex;align-items:center;justify-content:space-between;padding:12px 16px}
+.cam-sup{top:0;padding-top:calc(12px + env(safe-area-inset-top));background:linear-gradient(rgba(0,0,0,.55),transparent)}
+.cam-inf{bottom:0;padding-bottom:calc(20px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.6))}
+.camara button{background:rgba(0,0,0,.45);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:99px;min-width:48px;min-height:48px}
+.camara #cam-temp[aria-pressed=true]{background:var(--red);border-color:var(--red)}
+#cam-titulo{font:800 18px Archivo,sans-serif}
+#cam-girar svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#cam-disparar{width:76px;height:76px;border-radius:50%;border:4px solid #fff;background:transparent;padding:5px}
+#cam-disparar span{display:block;width:100%;height:100%;border-radius:50%;background:#fff}
+#cam-disparar:active span{background:var(--red)}
+.cam-cuenta{position:absolute;inset:0;display:grid;place-items:center;font:800 120px Archivo,sans-serif;text-shadow:0 4px 20px rgba(0,0,0,.6);pointer-events:none}
+.camara.flash::after{content:"";position:absolute;inset:0;background:#fff;opacity:.8}
+body.cam-abierta{overflow:hidden}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><h1>Visagismo Pro</h1><small id="sub">Historial</small></div></header>
+<div class="banda" id="banda-instalar" hidden><span id="txt-instalar">Instala Visagismo en tu celular para abrirlo como app.</span><button class="pri" id="btn-instalar">Instalar</button><button id="btn-cerrar-inst" aria-label="Cerrar">✕</button></div>
+
+<main class="wrap">
+<section class="pant" id="p-historial">
+  <h2 class="titulo">Clientes</h2>
+  <input type="search" id="buscar" placeholder="Buscar por nombre o teléfono" aria-label="Buscar cliente">
+  <div id="lista" style="margin-top:14px"></div>
+  <details class="card gris" style="margin-top:20px">
+    <summary style="font-weight:600;cursor:pointer">Respaldo de datos</summary>
+    <p class="ayuda">Los clientes y fotos se guardan en este celular. Exporta un respaldo de vez en cuando o para pasarlos a otro equipo.</p>
+    <div class="btns dos"><button id="btn-exportar">Exportar respaldo</button><label class="btn">Importar respaldo<input type="file" accept=".json,application/json" id="inp-importar"></label></div>
+    <p class="msg" id="msg-respaldo"></p>
+  </details>
+</section>
+
+<section class="pant" id="p-nuevo" hidden>
+  <h2 class="titulo" id="titulo-nuevo">Nuevo análisis</h2>
+  <p class="ayuda">Misma distancia en las tres fotos, cámara a la altura de los ojos y buena luz de frente.</p>
+  <div class="card gris">
+    <div class="campo"><label for="nombre">Cliente</label><input id="nombre" list="clientes-dl" autocomplete="off" placeholder="Nombre del cliente"></div>
+    <datalist id="clientes-dl"></datalist>
+    <div class="campo"><label for="tel">Teléfono (opcional)</label><input id="tel" type="tel" inputmode="tel" autocomplete="off"></div>
+    <div class="campo"><span class="lbl">¿Quién toma las fotos?</span><div class="seg" data-grupo="quien"></div></div>
+    <div class="campo"><span class="lbl">¿Cómo está el pelo?</span><div class="seg" data-grupo="largo"></div></div>
+    <div class="campo" id="campo-textura" style="margin:0"><span class="lbl">Textura</span><div class="seg" data-grupo="textura"></div></div>
+    <p class="msg" id="nota-pelo" style="margin-bottom:0"></p>
+  </div>
+  <div id="pasos"></div>
+  <div class="fijo"><span id="estado">Falta la foto frontal</span><button class="pri" id="btn-ver" disabled>Ver resultado</button></div>
+</section>
+
+<section class="pant" id="p-ficha" hidden></section>
+</main>
+
+<nav class="tab" aria-label="Secciones">
+  <button type="button" id="t-historial" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Historial</button>
+  <button type="button" id="t-nuevo" class="nv"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Nuevo</button>
+</nav>
+
+<div class="camara" id="camara" hidden role="dialog" aria-label="Cámara">
+  <video playsinline autoplay muted></video>
+  <svg class="guia" viewBox="0 0 100 133" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <g data-guia="frontal"><ellipse cx="50" cy="62" rx="23" ry="31"/><line x1="50" y1="24" x2="50" y2="100" class="punteada"/><line x1="22" y1="57" x2="78" y2="57" class="punteada"/><text x="50" y="18">Cara dentro del óvalo · ojos en la línea</text></g>
+    <g data-guia="perfil"><path d="M63 30c-14-6-32 0-35 16-1 5 0 9-3 13l-4 6 4 2-1 5c0 3 2 4 4 4l-1 4c0 3 3 4 7 4 5 0 6 4 6 10v8"/><path d="M63 30c10 4 15 14 14 26-1 9-6 16-8 23l-2 14"/><circle cx="58" cy="57" r="3.5" class="lleno"/><line x1="14" y1="57" x2="86" y2="57" class="punteada"/><text x="50" y="18">De lado a 90° · ojo y oreja en la línea</text></g>
+    <g data-guia="cenital"><ellipse cx="50" cy="68" rx="25" ry="31"/><path d="M50 30v-8m-5 5 5-5 5 5"/><line x1="50" y1="40" x2="50" y2="96" class="punteada"/><text x="50" y="16">Desde arriba · frente hacia arriba</text></g>
+  </svg>
+  <div class="cam-sup"><button type="button" id="cam-cerrar" aria-label="Cerrar cámara">✕</button><span id="cam-titulo"></span><button type="button" id="cam-temp" aria-pressed="false">3 s</button></div>
+  <div class="cam-inf">
+    <button type="button" id="cam-girar" aria-label="Cambiar cámara"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2M20 4v4h-4M4 20v-4h4"/></svg></button>
+    <button type="button" id="cam-disparar" aria-label="Tomar foto"><span></span></button>
+    <span style="width:48px"></span>
+  </div>
+  <div class="cam-cuenta" id="cam-cuenta" hidden></div>
+</div>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>
