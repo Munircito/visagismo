@@ -3,6 +3,7 @@ import {
   VISTAS, OPC, CLASE, plantilla, grosorPelo, medir, fichaTexto, FACE, SKULL,
   frontalDesde, perfilDesde, cenitalDesde, mascara, region,
 } from './medidas.js';
+import * as Nube from './sync.js';
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -99,6 +100,7 @@ async function detectar(v, src) {
 
 // ===================== Estado =====================
 let registros = [];
+async function recargar() { registros = (await BD.todos()).filter(r => !r.borrado); }
 let cur = nuevo();
 const editando = {}, sel = {};
 function nuevo(quien = 'barbero') {
@@ -347,15 +349,17 @@ async function guardar() {
   const m = $('#msg-ficha'), b = $('#btn-guardar'); b.disabled = true;
   try {
     const id = cur.id || ('a' + Date.now());
+    const prev = registros.find(r => r.id === id) || {};
     const reg = {
+      remoto: prev.remoto, rutas: prev.rutas, sync: false,
       id, cliente: $('#nombre').value.trim(), telefono: $('#tel').value.trim(),
       fecha: cur.fecha || new Date().toISOString(), actualizado: new Date().toISOString(),
       notas: cur.notas, pelo: cur.pelo, puntos: cur.puntos, comp: cur.comp, resultado: cur.res, fotos: { ...cur.fotos },
     };
     await BD.guardar(reg);
     cur.id = id; cur.fecha = reg.fecha;
-    m.textContent = 'Guardado en este celular.'; b.textContent = 'Guardar cambios';
-    registros = await BD.todos();
+    m.textContent = 'Guardado en este equipo.'; b.textContent = 'Guardar cambios';
+    await recargar(); sincronizarPronto();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   } catch (e) { m.textContent = 'No se pudo guardar: ' + (e.message || 'error'); }
   b.disabled = false;
@@ -363,7 +367,10 @@ async function guardar() {
 async function borrar(e) {
   const b = e.currentTarget;
   if (b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = 'Toca otra vez para borrar'; return; }
-  await BD.borrar(cur.id); registros = await BD.todos();
+  const r = registros.find(x => x.id === cur.id);
+  if (r && r.remoto) await BD.guardar({ ...r, borrado: true, sync: false, actualizado: new Date().toISOString() });
+  else await BD.borrar(cur.id);
+  await recargar(); sincronizarPronto();
   cur = nuevo(cur.pelo.quien); pintarPasos(); pintarLista(); ir('historial');
 }
 
@@ -404,7 +411,8 @@ $('#btn-exportar').addEventListener('click', async () => {
   for (const r of registros) {
     const fotos = {};
     for (const [v, b] of Object.entries(r.fotos || {})) fotos[v] = await aDataURL(b);
-    datos.push({ ...r, fotos });
+    const { sync, remoto, rutas, ...limpio } = r;
+    datos.push({ ...limpio, fotos });
   }
   const blob = new Blob([JSON.stringify({ app: 'visagismo', version: 1, exportado: new Date().toISOString(), analisis: datos })], { type: 'application/json' });
   const a = document.createElement('a'), hoy = new Date();
@@ -423,9 +431,10 @@ $('#inp-importar').addEventListener('change', async e => {
       if (!r || typeof r.id !== 'string') continue;
       const fotos = {};
       for (const [v, d] of Object.entries(r.fotos || {})) if (typeof d === 'string' && d.startsWith('data:image/')) fotos[v] = await (await fetch(d)).blob();
-      await BD.guardar({ ...r, fotos }); n++;
+      const { sync, remoto, rutas, borrado, ...limpio } = r;
+      await BD.guardar({ ...limpio, fotos, sync: false }); n++;
     }
-    registros = await BD.todos(); pintarLista();
+    await recargar(); pintarLista(); sincronizarPronto();
     m.textContent = `Se importaron ${n} análisis.`;
   } catch (err) { m.textContent = 'No se pudo importar: ' + err.message; }
 });
@@ -445,7 +454,70 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
   $('#btn-cerrar-inst').addEventListener('click', () => { banda.hidden = true; try { localStorage.setItem('vis-banda', 'no'); } catch (e) { /* nada */ } });
 }
 
+// ===================== Sincronización entre equipos =====================
+let nubeLista = false, usuarioNube = null, sincronizando = false, ultimaSync = null, errorSync = '';
+function pintarNube() {
+  const c = $('#nube');
+  if (!Nube.configurada()) { c.hidden = true; return; }
+  c.hidden = false;
+  if (!nubeLista) { c.innerHTML = '<p class="msg" style="margin:0">Conectando con la nube…</p>'; return; }
+  if (!usuarioNube) {
+    c.innerHTML = `<b>Sincronizar entre celular y PC</b>
+      <p class="ayuda">Entra con la misma cuenta en todos tus equipos y los clientes aparecen en todos.</p>
+      <form id="f-nube"><div class="campo"><label for="n-mail">Correo</label><input id="n-mail" type="email" autocomplete="username" required></div>
+      <div class="campo"><label for="n-clave">Clave</label><input id="n-clave" type="password" autocomplete="current-password" minlength="6" required></div>
+      <div class="btns dos"><button class="pri" type="submit" data-acc="entrar">Entrar</button><button type="submit" data-acc="crear">Crear cuenta</button></div></form>
+      <p class="msg" id="n-msg">${esc(errorSync)}</p>`;
+    let acc = 'entrar';
+    c.querySelectorAll('[data-acc]').forEach(b => b.addEventListener('click', () => { acc = b.dataset.acc; }));
+    $('#f-nube').addEventListener('submit', async e => {
+      e.preventDefault();
+      const mail = $('#n-mail').value.trim(), clave = $('#n-clave').value, msg = $('#n-msg');
+      msg.textContent = acc === 'crear' ? 'Creando cuenta…' : 'Entrando…';
+      try {
+        if (acc === 'crear') {
+          const r = await Nube.crearCuenta(mail, clave);
+          if (r.confirmar) { msg.textContent = 'Cuenta creada. Abre el correo que te enviamos para confirmarla y luego toca Entrar.'; return; }
+        } else await Nube.entrar(mail, clave);
+        usuarioNube = await Nube.usuario(); errorSync = ''; pintarNube(); sincronizarAhora();
+      } catch (err) { msg.textContent = err.message; }
+    });
+    return;
+  }
+  const cuando = ultimaSync ? ultimaSync.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) : null;
+  c.innerHTML = `<div class="cab"><b>Sincronizado con ${esc(usuarioNube.email)}</b></div>
+    <p class="msg" id="n-msg">${sincronizando ? 'Sincronizando…' : errorSync ? esc(errorSync) : cuando ? 'Última sincronización: ' + cuando : 'Listo para sincronizar.'}</p>
+    <div class="btns dos"><button type="button" id="n-sync" ${sincronizando ? 'disabled' : ''}>Sincronizar ahora</button><button type="button" id="n-salir">Cerrar sesión</button></div>`;
+  $('#n-sync').addEventListener('click', sincronizarAhora);
+  $('#n-salir').addEventListener('click', async () => { await Nube.salir(); usuarioNube = null; pintarNube(); });
+}
+async function sincronizarAhora() {
+  if (!usuarioNube || sincronizando || !navigator.onLine) return;
+  sincronizando = true; errorSync = ''; pintarNube();
+  try {
+    await Nube.sincronizar(BD, t => { const m = $('#n-msg'); if (m) m.textContent = t; });
+    ultimaSync = new Date();
+  } catch (e) { errorSync = e.message; }
+  sincronizando = false;
+  await recargar(); pintarLista(); pintarNube();
+}
+let temporizadorSync = null;
+function sincronizarPronto() { clearTimeout(temporizadorSync); temporizadorSync = setTimeout(sincronizarAhora, 1500); }
+async function iniciarNube() {
+  if (!Nube.configurada()) return;
+  pintarNube();
+  const espera = setTimeout(() => { if (!nubeLista) { nubeLista = true; errorSync = 'La nube tarda en responder; puedes seguir usando la app.'; pintarNube(); } }, 10000);
+  try {
+    usuarioNube = await Nube.usuario();
+    Nube.alCambiarSesion(u => { const antes = usuarioNube; usuarioNube = u; pintarNube(); if (u && !antes) sincronizarAhora(); });
+  } catch (e) { errorSync = 'Sin conexión con la nube. Lo guardado queda en este equipo.'; }
+  clearTimeout(espera); nubeLista = true; pintarNube();
+  if (usuarioNube) sincronizarAhora();
+  addEventListener('online', sincronizarAhora);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizarAhora(); });
+}
+
 // ===================== Inicio =====================
 pintarPasos();
-BD.abrir().then(async () => { registros = await BD.todos(); pintarLista(); })
+BD.abrir().then(async () => { await recargar(); pintarLista(); iniciarNube(); })
   .catch(() => { $('#lista').innerHTML = '<div class="vacio">Este navegador no permite guardar datos (¿modo incógnito?). Puedes analizar, pero no se guardará el historial.</div>'; });

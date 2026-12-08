@@ -16,7 +16,7 @@
       ]
     },
     {
-      "source": "/(app|medidas).js",
+      "source": "/(app|medidas|sync|config).js",
       "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
     },
     {

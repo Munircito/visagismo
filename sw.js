@@ -1,9 +1,9 @@
 // Service worker: la app funciona sin internet después de la primera carga.
 // Archivos propios: red primero (llegan las actualizaciones). Librerías y modelos: caché primero.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const PROPIA = 'visagismo-app-' + VERSION;
 const EXTERNA = 'visagismo-modelos-v1';
-const BASE = ['/', '/index.html', '/app.js', '/medidas.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
+const BASE = ['/', '/index.html', '/app.js', '/medidas.js', '/sync.js', '/config.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 const HOSTS_EXTERNOS = ['cdn.jsdelivr.net', 'storage.googleapis.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => {
