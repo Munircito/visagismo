@@ -13,6 +13,10 @@ create table if not exists public.analisis (
 );
 create index if not exists analisis_owner_modificado on public.analisis (owner, modificado);
 
+-- Acceso para usuarios con sesión (los proyectos nuevos no lo dan por defecto)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.analisis to authenticated;
+
 -- Cada cuenta ve y modifica solo sus propios análisis
 alter table public.analisis enable row level security;
 drop policy if exists "analisis propios" on public.analisis;

@@ -41,7 +41,7 @@ export async function crearCuenta(email, clave) {
 export async function salir() { const c = await cliente(); if (c) await c.auth.signOut(); }
 
 function traducir(m) {
-  if (/invalid login/i.test(m)) return 'Correo o clave incorrectos.';
+  if (/invalid login/i.test(m)) return 'Correo o clave incorrectos. Si es tu primera vez, toca Crear cuenta.';
   if (/email not confirmed/i.test(m)) return 'Falta confirmar el correo: revisa tu bandeja de entrada.';
   if (/already registered/i.test(m)) return 'Ese correo ya tiene cuenta: usa Entrar.';
   if (/at least 6/i.test(m)) return 'La clave debe tener al menos 6 caracteres.';

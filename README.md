@@ -1,4 +1,4 @@
-# Visagismo Pro
+# Visagismo Dueik
 
 App web instalable (PWA) para barbería. Con 3 fotos analiza el rostro y el cráneo y recomienda corte y barba.
 Todo corre en el celular: la cámara, la detección con MediaPipe y el almacenamiento. No necesita servidor propio.

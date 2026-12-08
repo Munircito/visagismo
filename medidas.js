@@ -1,4 +1,4 @@
-// Visagismo Pro — cálculo puro: puntos, geometría sobre máscaras, medición y recomendaciones.
+// Visagismo Dueik — cálculo puro: puntos, geometría sobre máscaras, medición y recomendaciones.
 // Sin DOM ni MediaPipe: se puede probar con Node.
 
 export const VISTAS = {

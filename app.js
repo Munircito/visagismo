@@ -1,4 +1,4 @@
-// Visagismo Pro — interfaz, cámara en vivo, MediaPipe en el celular y almacenamiento local.
+// Visagismo Dueik — interfaz, cámara en vivo, MediaPipe en el celular y almacenamiento local.
 import {
   VISTAS, OPC, CLASE, plantilla, grosorPelo, medir, fichaTexto, FACE, SKULL,
   frontalDesde, perfilDesde, cenitalDesde, mascara, region,
@@ -339,7 +339,7 @@ function mostrarFicha() {
   $('#btn-guardar').addEventListener('click', guardar);
   $('#btn-compartir').addEventListener('click', async e => {
     const txt = fichaTexto(nombre, r, cur.notas);
-    try { if (navigator.share) await navigator.share({ title: 'Ficha de visagismo', text: txt }); else { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copiada'; } }
+    try { if (navigator.share) await navigator.share({ title: 'Ficha Visagismo Dueik', text: txt }); else { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copiada'; } }
     catch (err) { if (err.name !== 'AbortError') { try { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copiada'; } catch (x) { /* nada */ } } }
   });
   if ($('#btn-borrar')) $('#btn-borrar').addEventListener('click', borrar);
@@ -468,10 +468,9 @@ function pintarNube() {
       <div class="campo"><label for="n-clave">Clave</label><input id="n-clave" type="password" autocomplete="current-password" minlength="6" required></div>
       <div class="btns dos"><button class="pri" type="submit" data-acc="entrar">Entrar</button><button type="submit" data-acc="crear">Crear cuenta</button></div></form>
       <p class="msg" id="n-msg">${esc(errorSync)}</p>`;
-    let acc = 'entrar';
-    c.querySelectorAll('[data-acc]').forEach(b => b.addEventListener('click', () => { acc = b.dataset.acc; }));
     $('#f-nube').addEventListener('submit', async e => {
       e.preventDefault();
+      const acc = (e.submitter && e.submitter.dataset.acc) || 'entrar';
       const mail = $('#n-mail').value.trim(), clave = $('#n-clave').value, msg = $('#n-msg');
       msg.textContent = acc === 'crear' ? 'Creando cuenta…' : 'Entrando…';
       try {
