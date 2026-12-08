@@ -31,3 +31,24 @@ sin comando de build ni carpeta de salida. Cada cambio en la rama principal se p
 
 Las medidas desde fotos son una aproximación profesional, no clínica. Con pelo seco, el tipo de cráneo es
 orientativo y la ficha indica la precisión (alta, media o baja).
+
+## Equipo y roles
+
+| Rol | Puede |
+|---|---|
+| Superusuario | Todo. No se puede modificar ni borrar desde la app. |
+| Administrador | Crear usuarios, cambiar roles, desactivar, dar clave nueva, borrar fichas. No toca al superusuario. |
+| Barbero | Tomar fotos, analizar, editar fichas y usar el probador. No borra ni gestiona usuarios. |
+
+El historial es compartido por toda la barbería. El registro público está cerrado: las cuentas las crea
+un administrador en **Cuenta → Agregar usuario**. Cada persona cambia su clave en **Cuenta**.
+SQL: `supabase.sql` y luego `supabase_equipo.sql`.
+
+## Probador de cortes con IA
+
+En la ficha, **Probar cortes con IA** genera la foto frontal del cliente con cortes recomendados, no
+recomendados u otros descritos a mano, con comparador antes/después. Usa Gemini desde la función
+`api/probar.js`; la clave vive solo en Vercel.
+
+Variables de entorno en Vercel: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY` y,
+opcional, `GEMINI_IMAGE_MODEL` (por defecto `gemini-2.5-flash-image`).
