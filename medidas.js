@@ -340,3 +340,48 @@ export function fichaTexto(nombre, r, notas = '') {
     notas ? 'Notas: ' + notas : '',
   ].filter(Boolean).join('\n');
 }
+
+// ---------------- Catálogo para el probador de cortes ----------------
+// p: descripción para la IA (en inglés, que es como mejor la sigue el modelo de imágenes)
+export const CORTES = {
+  pompadour: { n: 'Pompadour', p: 'a classic modern pompadour: short faded sides, long voluminous top swept up and back' },
+  quiff: { n: 'Quiff', p: 'a textured quiff: short tapered sides, medium-length top brushed up and slightly back with volume at the front' },
+  crop: { n: 'Crop francés texturizado', p: 'a textured French crop: short skin fade on the sides, short choppy textured top with a short blunt fringe' },
+  buzz: { n: 'Buzz cut', p: 'a uniform buzz cut, very short all over (about 6 mm)' },
+  raya: { n: 'Side part clásico', p: 'a classic side part: short tapered sides, neat medium top combed to the side with a defined part line' },
+  undercut: { n: 'Undercut', p: 'a disconnected undercut: sides shaved very short, long top slicked back' },
+  fadeAlto: { n: 'Fade alto con volumen', p: 'a high skin fade with lots of height and volume on top styled upwards' },
+  taper: { n: 'Taper bajo con tijera', p: 'a low taper fade with scissor-cut sides that keep some length, medium natural top' },
+  flequillo: { n: 'Flequillo hacia adelante', p: 'a forward-styled fringe haircut: medium length top brushed forward onto the forehead, low taper sides' },
+  ladeado: { n: 'Flequillo ladeado', p: 'a side-swept fringe with medium length top and textured ends, soft tapered sides' },
+  medio: { n: 'Largo medio texturizado', p: 'a medium-length textured messy haircut, hair around 8-10 cm on top and sides covering the ears slightly' },
+  fauxhawk: { n: 'Faux hawk', p: 'a faux hawk: short faded sides, top hair pushed towards the center into a pointed ridge' },
+  casco: { n: 'Corte tipo casco', p: 'a rounded bowl cut with even length all around and a straight heavy fringe' },
+  lados: { n: 'Volumen a los lados', p: 'a haircut with lots of volume and length on the sides, puffy wide sides and flat top' },
+  rapadoAlto: { n: 'Rapado alto + volumen abajo', p: 'sides shaved high to the skin with longer heavier hair low at the back and nape, flat top' },
+  slick: { n: 'Peinado hacia atrás', p: 'medium length hair slicked straight back with a wet look, tapered sides' },
+};
+
+const POR_FORMA = {
+  'Ovalada': { si: ['pompadour', 'quiff', 'crop', 'undercut', 'raya'], no: ['casco'] },
+  'Redonda': { si: ['quiff', 'pompadour', 'fauxhawk', 'fadeAlto', 'raya'], no: ['casco', 'lados', 'flequillo'] },
+  'Cuadrada': { si: ['crop', 'buzz', 'raya', 'taper', 'medio'], no: ['lados'] },
+  'Rectangular': { si: ['crop', 'flequillo', 'taper'], no: ['pompadour', 'fadeAlto', 'fauxhawk'] },
+  'Alargada': { si: ['flequillo', 'crop', 'medio'], no: ['pompadour', 'fadeAlto', 'fauxhawk'] },
+  'Corazón': { si: ['medio', 'ladeado', 'taper'], no: ['fadeAlto', 'rapadoAlto'] },
+  'Diamante': { si: ['flequillo', 'medio', 'ladeado'], no: ['fauxhawk', 'fadeAlto'] },
+  'Triangular': { si: ['quiff', 'medio', 'pompadour'], no: ['rapadoAlto', 'buzz'] },
+};
+const POR_CRANEO = {
+  'Braquicéfalo': { si: ['fadeAlto', 'quiff'], no: ['lados', 'rapadoAlto'] },
+  'Dolicocéfalo': { si: ['taper', 'medio'], no: ['fadeAlto', 'pompadour'] },
+};
+
+// Devuelve { si: [ids], no: [ids], otros: [ids] } sin repetidos; lo "no" manda sobre lo "sí"
+export function sugerenciasCorte(r) {
+  const f = POR_FORMA[r.forma] || { si: [], no: [] }, c = POR_CRANEO[r.craneo] || { si: [], no: [] };
+  const no = [...new Set([...f.no, ...c.no])];
+  const si = [...new Set([...f.si, ...c.si])].filter(x => !no.includes(x));
+  const otros = Object.keys(CORTES).filter(x => !si.includes(x) && !no.includes(x));
+  return { si, no, otros };
+}

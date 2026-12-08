@@ -24,7 +24,48 @@ export async function usuario() {
 }
 export async function alCambiarSesion(fn) {
   const c = await cliente(); if (!c) return;
-  c.auth.onAuthStateChange((_e, s) => fn(s ? s.user : null));
+  c.auth.onAuthStateChange((evento, s) => fn(s ? s.user : null, evento));
+}
+export async function recuperarClave(email) {
+  const c = await cliente();
+  const { error } = await c.auth.resetPasswordForEmail(email, { redirectTo: location.origin });
+  if (error) throw new Error(traducir(error.message));
+}
+export async function cambiarClave(nueva) {
+  const c = await cliente();
+  const { error } = await c.auth.updateUser({ password: nueva });
+  if (error) throw new Error(traducir(error.message));
+}
+export async function token() {
+  const c = await cliente(); if (!c) return null;
+  const { data } = await c.auth.getSession();
+  return data.session ? data.session.access_token : null;
+}
+// Perfil del equipo (rol) del usuario actual: null si no es miembro
+export async function miPerfil() {
+  const c = await cliente(); const u = await usuario(); if (!c || !u) return null;
+  const { data, error } = await c.from('perfiles').select('id,email,nombre,rol,activo').eq('id', u.id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data;
+}
+export async function equipo() {
+  const c = await cliente();
+  const { data, error } = await c.from('perfiles').select('id,email,nombre,rol,activo,creado').order('creado');
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+export async function cambiarNombre(nombre) {
+  const c = await cliente(); const u = await usuario();
+  const { error } = await c.from('perfiles').update({ nombre }).eq('id', u.id);
+  if (error) throw new Error(error.message);
+}
+// Llama a una función del servidor (/api/...) con la sesión actual
+export async function api(ruta, cuerpo) {
+  const t = await token();
+  const r = await fetch(ruta, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify(cuerpo) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
+  return j;
 }
 export async function entrar(email, clave) {
   const c = await cliente();
@@ -41,7 +82,9 @@ export async function crearCuenta(email, clave) {
 export async function salir() { const c = await cliente(); if (c) await c.auth.signOut(); }
 
 function traducir(m) {
-  if (/invalid login/i.test(m)) return 'Correo o clave incorrectos. Si es tu primera vez, toca Crear cuenta.';
+  if (/invalid login/i.test(m)) return 'Correo o clave incorrectos. Si no tienes cuenta, pídela al administrador.';
+  if (/same.*password|different from the old/i.test(m)) return 'La clave nueva debe ser distinta de la anterior.';
+  if (/rate limit|too many/i.test(m)) return 'Demasiados intentos. Espera unos minutos.';
   if (/email not confirmed/i.test(m)) return 'Falta confirmar el correo: revisa tu bandeja de entrada.';
   if (/already registered/i.test(m)) return 'Ese correo ya tiene cuenta: usa Entrar.';
   if (/at least 6/i.test(m)) return 'La clave debe tener al menos 6 caracteres.';
@@ -70,16 +113,16 @@ export async function sincronizar(BD, progreso = () => {}) {
     } else {
       for (const [v, blob] of Object.entries(r.fotos || {})) {
         if (!blob) continue;
-        const ruta = `${uid}/${r.id}/${v}.jpg`;
+        const ruta = `analisis/${r.id}/${v}.jpg`;
         const { error } = await c.storage.from('fotos').upload(ruta, blob, { upsert: true, contentType: 'image/jpeg' });
         if (error) throw new Error('No se pudo subir una foto: ' + error.message);
         rutas[v] = ruta;
       }
     }
     const { error } = await c.from('analisis').upsert({
-      owner: uid, id: r.id, datos: sinFotos(r), fotos: rutas,
+      id: r.id, datos: sinFotos(r), fotos: rutas,
       actualizado: r.actualizado || r.fecha || new Date().toISOString(), borrado: !!r.borrado,
-    }, { onConflict: 'owner,id' });
+    }, { onConflict: 'id' });
     if (error) throw new Error('No se pudo subir un análisis: ' + error.message);
     if (r.borrado) await BD.borrar(r.id);
     else await BD.guardar({ ...r, sync: true, remoto: true, rutas });

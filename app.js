@@ -1,7 +1,7 @@
 // Visagismo Dueik — interfaz, cámara en vivo, MediaPipe en el celular y almacenamiento local.
 import {
   VISTAS, OPC, CLASE, plantilla, grosorPelo, medir, fichaTexto, FACE, SKULL,
-  frontalDesde, perfilDesde, cenitalDesde, mascara, region,
+  frontalDesde, perfilDesde, cenitalDesde, mascara, region, CORTES, sugerenciasCorte,
 } from './medidas.js';
 import * as Nube from './sync.js';
 
@@ -109,14 +109,16 @@ function nuevo(quien = 'barbero') {
 
 // ===================== Navegación =====================
 function ir(p) {
-  ['historial', 'nuevo', 'ficha'].forEach(x => { $('#p-' + x).hidden = x !== p; });
+  ['historial', 'nuevo', 'ficha', 'probador', 'cuenta'].forEach(x => { $('#p-' + x).hidden = x !== p; });
+  $('#t-cuenta').classList.toggle('on', p === 'cuenta');
   $('#t-historial').classList.toggle('on', p === 'historial');
   $('#t-nuevo').classList.toggle('on', p === 'nuevo');
-  $('#sub').textContent = { historial: 'Historial', nuevo: 'Fotos y puntos', ficha: 'Ficha' }[p];
+  $('#sub').textContent = { historial: 'Historial', nuevo: 'Fotos y puntos', ficha: 'Ficha', probador: 'Probador', cuenta: 'Cuenta' }[p];
   window.scrollTo(0, 0);
   if (p === 'nuevo') Object.keys(VISTAS).forEach(dibujar);
 }
 $('#t-historial').addEventListener('click', () => { pintarLista(); ir('historial'); });
+$('#t-cuenta').addEventListener('click', () => { pintarCuenta(); ir('cuenta'); });
 $('#t-nuevo').addEventListener('click', () => {
   mediapipe().catch(() => {}); // empieza a descargar los modelos mientras se toman las fotos
   if (cur.id || !Object.keys(cur.src).length) { cur = nuevo(cur.pelo.quien); $('#nombre').value = ''; $('#tel').value = ''; pintarPasos(); }
@@ -308,6 +310,8 @@ function mostrarFicha() {
     <div class="kpi"><small>Temperamento</small><strong>${r.temp[0]}</strong><span>${r.temp[1]}</span></div>
   </div>
   ${r.pelo.cm > 0 ? `<p class="nota">Pelo seco: se descontaron unos ${String(r.pelo.cm).replace('.', ',')} cm por lado. Precisión del cráneo: <b>${r.pelo.conf}</b>.${r.pelo.conf === 'baja' ? ' Para un resultado firme, repetir con el pelo mojado.' : ''}</p>` : ''}
+  <button type="button" class="probar-cta" id="btn-probar"><span class="logo"><i></i></span><span><b>Probar cortes con IA</b><small>Ver al cliente con los cortes recomendados y los que no</small></span></button>
+  ${(() => { const ps = Object.keys(cur.fotos).filter(k => k.startsWith('prueba-')); return ps.length ? `<h3 class="grupo">Cortes probados</h3><div class="fotos">${ps.map(k => `<figure class="fig-prueba"><img src="${urlFoto(k)}" alt=""><figcaption>${esc((CORTES[k.slice(7)] || { n: k.slice(7).replace(/^otro-/, '').replace(/-/g, ' ') }).n)}</figcaption></figure>`).join('')}</div>` : ''; })()}
   <div class="acciones">
     <button class="pri ancho" id="btn-guardar">${cur.id ? 'Guardar cambios' : 'Guardar en historial'}</button>
     <button id="btn-editar">Editar puntos</button><button id="btn-compartir">Compartir</button>
@@ -333,10 +337,11 @@ function mostrarFicha() {
     <p class="ayuda">Índice cefálico: menos de 76 dolicocéfalo, 76 a 80,9 mesocéfalo, 81 o más braquicéfalo. Es una aproximación desde fotos.</p></div>
   <div class="card gris"><h3 style="font-size:19px;margin-bottom:8px">Notas del barbero</h3>
     <textarea id="notas" rows="3" placeholder="Corte realizado, número de máquina, preferencias…">${esc(cur.notas)}</textarea></div>
-  ${cur.id ? `<button id="btn-borrar" style="width:100%;color:var(--red)">Borrar este análisis</button>` : ''}`;
+  ${cur.id && puedeBorrar() ? `<button id="btn-borrar" style="width:100%;color:var(--red)">Borrar este análisis</button>` : ''}`;
   $('#notas').addEventListener('input', e => { cur.notas = e.target.value; });
   $('#btn-editar').addEventListener('click', () => ir('nuevo'));
-  $('#btn-guardar').addEventListener('click', guardar);
+  $('#btn-guardar').addEventListener('click', () => guardar());
+  $('#btn-probar').addEventListener('click', () => { if (!cur.src.frontal) return; mostrarProbador(); });
   $('#btn-compartir').addEventListener('click', async e => {
     const txt = fichaTexto(nombre, r, cur.notas);
     try { if (navigator.share) await navigator.share({ title: 'Ficha Visagismo Dueik', text: txt }); else { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copiada'; } }
@@ -454,44 +459,60 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
   $('#btn-cerrar-inst').addEventListener('click', () => { banda.hidden = true; try { localStorage.setItem('vis-banda', 'no'); } catch (e) { /* nada */ } });
 }
 
-// ===================== Sincronización entre equipos =====================
-let nubeLista = false, usuarioNube = null, sincronizando = false, ultimaSync = null, errorSync = '';
+// ===================== Cuenta, equipo y sincronización =====================
+let nubeLista = false, usuarioNube = null, perfil = null, sincronizando = false, ultimaSync = null, errorSync = '', recuperando = false;
+const ROL_TXT = { super: 'Superusuario', admin: 'Administrador', barbero: 'Barbero' };
+const puedeAdministrar = () => !!perfil && (perfil.rol === 'super' || perfil.rol === 'admin');
+const puedeBorrar = () => !usuarioNube || puedeAdministrar();
+
+function formLogin(dest) {
+  dest.innerHTML = `<b>Entra a tu cuenta</b>
+    <p class="ayuda">Con la misma cuenta en todos tus equipos, los clientes aparecen en todos.</p>
+    <form class="f-login"><div class="campo"><label>Correo<input type="email" name="mail" autocomplete="username" required></label></div>
+    <div class="campo"><label>Clave<input type="password" name="clave" autocomplete="current-password" minlength="6" required></label></div>
+    <button class="pri" type="submit" style="width:100%">Entrar</button></form>
+    <button type="button" class="olvido" style="width:100%;margin-top:8px;background:none;border:0;color:var(--mut)">Olvidé mi clave</button>
+    <p class="msg" aria-live="polite">${esc(errorSync)}</p>`;
+  const f = dest.querySelector('form'), msg = dest.querySelector('.msg');
+  f.addEventListener('submit', async e => {
+    e.preventDefault(); msg.textContent = 'Entrando…';
+    try { await Nube.entrar(f.mail.value.trim(), f.clave.value); await alEntrar(); }
+    catch (err) { msg.textContent = err.message; }
+  });
+  dest.querySelector('.olvido').addEventListener('click', async () => {
+    const mail = f.mail.value.trim();
+    if (!mail) { msg.textContent = 'Escribe tu correo arriba y vuelve a tocar "Olvidé mi clave".'; f.mail.focus(); return; }
+    try { await Nube.recuperarClave(mail); msg.textContent = 'Te enviamos un correo para crear una clave nueva.'; }
+    catch (err) { msg.textContent = err.message; }
+  });
+}
+async function alEntrar() {
+  usuarioNube = await Nube.usuario();
+  try { perfil = await Nube.miPerfil(); } catch (e) { perfil = null; }
+  errorSync = '';
+  pintarNube(); pintarCuenta();
+  if (perfil && perfil.activo) sincronizarAhora();
+}
+
 function pintarNube() {
   const c = $('#nube');
   if (!Nube.configurada()) { c.hidden = true; return; }
   c.hidden = false;
   if (!nubeLista) { c.innerHTML = '<p class="msg" style="margin:0">Conectando con la nube…</p>'; return; }
-  if (!usuarioNube) {
-    c.innerHTML = `<b>Sincronizar entre celular y PC</b>
-      <p class="ayuda">Entra con la misma cuenta en todos tus equipos y los clientes aparecen en todos.</p>
-      <form id="f-nube"><div class="campo"><label for="n-mail">Correo</label><input id="n-mail" type="email" autocomplete="username" required></div>
-      <div class="campo"><label for="n-clave">Clave</label><input id="n-clave" type="password" autocomplete="current-password" minlength="6" required></div>
-      <div class="btns dos"><button class="pri" type="submit" data-acc="entrar">Entrar</button><button type="submit" data-acc="crear">Crear cuenta</button></div></form>
-      <p class="msg" id="n-msg">${esc(errorSync)}</p>`;
-    $('#f-nube').addEventListener('submit', async e => {
-      e.preventDefault();
-      const acc = (e.submitter && e.submitter.dataset.acc) || 'entrar';
-      const mail = $('#n-mail').value.trim(), clave = $('#n-clave').value, msg = $('#n-msg');
-      msg.textContent = acc === 'crear' ? 'Creando cuenta…' : 'Entrando…';
-      try {
-        if (acc === 'crear') {
-          const r = await Nube.crearCuenta(mail, clave);
-          if (r.confirmar) { msg.textContent = 'Cuenta creada. Abre el correo que te enviamos para confirmarla y luego toca Entrar.'; return; }
-        } else await Nube.entrar(mail, clave);
-        usuarioNube = await Nube.usuario(); errorSync = ''; pintarNube(); sincronizarAhora();
-      } catch (err) { msg.textContent = err.message; }
-    });
+  if (!usuarioNube) { formLogin(c); return; }
+  if (!perfil || !perfil.activo) {
+    c.innerHTML = `<b>Tu cuenta no tiene acceso al equipo</b><p class="ayuda" style="margin-bottom:0">Pídele al administrador que te agregue. Lo que guardes queda solo en este equipo.</p>`;
     return;
   }
   const cuando = ultimaSync ? ultimaSync.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' }) : null;
-  c.innerHTML = `<div class="cab"><b>Sincronizado con ${esc(usuarioNube.email)}</b></div>
-    <p class="msg" id="n-msg">${sincronizando ? 'Sincronizando…' : errorSync ? esc(errorSync) : cuando ? 'Última sincronización: ' + cuando : 'Listo para sincronizar.'}</p>
-    <div class="btns dos"><button type="button" id="n-sync" ${sincronizando ? 'disabled' : ''}>Sincronizar ahora</button><button type="button" id="n-salir">Cerrar sesión</button></div>`;
+  c.innerHTML = `<div class="cab"><span><b>${esc(perfil.nombre || usuarioNube.email)}</b> <span class="tag">${ROL_TXT[perfil.rol]}</span></span>
+    <button type="button" id="n-sync" ${sincronizando ? 'disabled' : ''} style="min-height:40px">Sincronizar</button></div>
+    <p class="msg" id="n-msg" style="margin-bottom:0">${sincronizando ? 'Sincronizando…' : errorSync ? esc(errorSync) : cuando ? 'Al día · ' + cuando : 'Listo para sincronizar.'}</p>`;
   $('#n-sync').addEventListener('click', sincronizarAhora);
-  $('#n-salir').addEventListener('click', async () => { await Nube.salir(); usuarioNube = null; pintarNube(); });
 }
+
 async function sincronizarAhora() {
-  if (!usuarioNube || sincronizando || !navigator.onLine) return;
+  if (!usuarioNube || !perfil || !perfil.activo || sincronizando || !navigator.onLine) return;
   sincronizando = true; errorSync = ''; pintarNube();
   try {
     await Nube.sincronizar(BD, t => { const m = $('#n-msg'); if (m) m.textContent = t; });
@@ -502,18 +523,219 @@ async function sincronizarAhora() {
 }
 let temporizadorSync = null;
 function sincronizarPronto() { clearTimeout(temporizadorSync); temporizadorSync = setTimeout(sincronizarAhora, 1500); }
+
+// ---------- Pantalla Cuenta ----------
+async function pintarCuenta() {
+  const c = $('#cuenta');
+  if (!Nube.configurada()) { c.innerHTML = '<div class="card">La sincronización no está configurada.</div>'; return; }
+  if (!usuarioNube) { c.innerHTML = '<div class="card" id="cuenta-login"></div>'; formLogin($('#cuenta-login')); return; }
+  const p = perfil || {};
+  c.innerHTML = `
+  ${recuperando ? `<div class="card ok"><h3 style="font-size:19px;margin-bottom:8px">Elige tu clave nueva</h3>
+    <form id="f-recuperar"><div class="campo"><label>Clave nueva<input type="password" name="c1" minlength="8" autocomplete="new-password" required></label></div>
+    <button class="pri" style="width:100%">Guardar clave</button></form><p class="msg" id="m-recuperar"></p></div>` : ''}
+  <div class="card">
+    <div class="cab"><h3 style="font-size:20px">Mi cuenta</h3>${p.rol ? `<span class="tag">${ROL_TXT[p.rol]}</span>` : ''}</div>
+    <p class="ayuda">${esc(usuarioNube.email)}</p>
+    ${p.id ? `<form id="f-nombre" class="campo"><label>Nombre<input name="nombre" value="${esc(p.nombre || '')}" maxlength="80"></label>
+      <button style="margin-top:8px;width:100%">Guardar nombre</button></form>` : ''}
+    <form id="f-clave"><div class="campo"><label>Clave nueva<input type="password" name="c1" minlength="8" autocomplete="new-password" required></label></div>
+      <div class="campo"><label>Repite la clave<input type="password" name="c2" minlength="8" autocomplete="new-password" required></label></div>
+      <button style="width:100%">Cambiar mi clave</button></form>
+    <p class="msg" id="m-cuenta" aria-live="polite"></p>
+    <button type="button" id="b-salir" style="width:100%;margin-top:6px">Cerrar sesión</button>
+  </div>
+  ${puedeAdministrar() ? `<div class="card"><h3 style="font-size:20px;margin-bottom:4px">Equipo</h3>
+    <p class="ayuda">Administradores gestionan el equipo y pueden borrar fichas. Barberos analizan y editan, sin borrar.</p>
+    <div id="equipo-lista"><p class="msg">Cargando…</p></div></div>
+  <div class="card gris"><h3 style="font-size:19px;margin-bottom:8px">Agregar usuario</h3>
+    <form id="f-nuevo-u">
+      <div class="campo"><label>Nombre<input name="nombre" required maxlength="80"></label></div>
+      <div class="campo"><label>Correo<input name="email" type="email" required autocomplete="off"></label></div>
+      <div class="campo"><span class="lbl">Rol</span><div class="seg"><button type="button" data-rolnuevo="barbero" aria-pressed="true">Barbero</button><button type="button" data-rolnuevo="admin" aria-pressed="false">Administrador</button></div></div>
+      <div class="campo"><label>Clave temporal (mín. 8)<input name="clave" type="text" minlength="8" required autocomplete="off"></label></div>
+      <button class="pri" style="width:100%">Crear usuario</button>
+    </form><p class="msg" id="m-nuevo-u" aria-live="polite"></p>
+    <p class="ayuda" style="margin-bottom:0">Entrégale el correo y la clave temporal; la persona la cambia en Cuenta → Cambiar mi clave.</p></div>` : ''}`;
+
+  const m = $('#m-cuenta');
+  if ($('#f-recuperar')) $('#f-recuperar').addEventListener('submit', async e => {
+    e.preventDefault();
+    try { await Nube.cambiarClave(e.target.c1.value); recuperando = false; pintarCuenta(); $('#m-cuenta').textContent = 'Clave actualizada.'; }
+    catch (err) { $('#m-recuperar').textContent = err.message; }
+  });
+  if ($('#f-nombre')) $('#f-nombre').addEventListener('submit', async e => {
+    e.preventDefault();
+    try { await Nube.cambiarNombre(e.target.nombre.value.trim()); perfil = await Nube.miPerfil(); m.textContent = 'Nombre guardado.'; pintarNube(); }
+    catch (err) { m.textContent = err.message; }
+  });
+  $('#f-clave').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target;
+    if (f.c1.value !== f.c2.value) { m.textContent = 'Las claves no coinciden.'; return; }
+    try { await Nube.cambiarClave(f.c1.value); f.reset(); m.textContent = 'Clave cambiada.'; }
+    catch (err) { m.textContent = err.message; }
+  });
+  $('#b-salir').addEventListener('click', async () => { await Nube.salir(); usuarioNube = null; perfil = null; pintarNube(); pintarCuenta(); });
+
+  if (puedeAdministrar()) {
+    let rolNuevo = 'barbero';
+    document.querySelectorAll('[data-rolnuevo]').forEach(b => b.addEventListener('click', () => {
+      rolNuevo = b.dataset.rolnuevo;
+      document.querySelectorAll('[data-rolnuevo]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    }));
+    $('#f-nuevo-u').addEventListener('submit', async e => {
+      e.preventDefault();
+      const f = e.target, mm = $('#m-nuevo-u'); mm.textContent = 'Creando…';
+      try {
+        await Nube.api('/api/usuarios', { accion: 'crear', nombre: f.nombre.value.trim(), email: f.email.value.trim(), rol: rolNuevo, clave: f.clave.value });
+        f.reset(); mm.textContent = 'Usuario creado. Ya puede entrar con ese correo y clave.'; pintarEquipo();
+      } catch (err) { mm.textContent = err.message; }
+    });
+    pintarEquipo();
+  }
+}
+
+async function pintarEquipo() {
+  const cont = $('#equipo-lista'); if (!cont) return;
+  let lista = [];
+  try { lista = await Nube.equipo(); } catch (e) { cont.innerHTML = `<p class="msg">${esc(e.message)}</p>`; return; }
+  cont.innerHTML = lista.map(u => {
+    const yo = u.id === perfil.id, bloqueado = u.rol === 'super' || yo;
+    return `<div class="miembro" data-id="${esc(u.id)}">
+      <div class="cab"><span><b>${esc(u.nombre || u.email)}</b>${yo ? ' <small class="ayuda">(tú)</small>' : ''}<br><small class="ayuda">${esc(u.email)}</small></span>
+      <span class="tag" ${u.activo ? '' : 'style="opacity:.5"'}>${ROL_TXT[u.rol]}${u.activo ? '' : ' · inactivo'}</span></div>
+      ${bloqueado ? '' : `<div class="acciones-m">
+        <button type="button" data-acc="rol" data-rol="${u.rol === 'admin' ? 'barbero' : 'admin'}">Hacer ${u.rol === 'admin' ? 'barbero' : 'admin'}</button>
+        <button type="button" data-acc="activo" data-val="${u.activo ? '0' : '1'}">${u.activo ? 'Desactivar' : 'Activar'}</button>
+        <button type="button" data-acc="clave">Nueva clave</button>
+        <button type="button" data-acc="borrar" class="no">Borrar</button></div>`}
+    </div>`;
+  }).join('') || '<p class="msg">Aún no hay más usuarios.</p>';
+  cont.querySelectorAll('.miembro').forEach(fila => fila.querySelectorAll('[data-acc]').forEach(b => b.addEventListener('click', async () => {
+    const id = fila.dataset.id, acc = b.dataset.acc;
+    const cuerpo = { accion: acc, id };
+    if (acc === 'rol') cuerpo.rol = b.dataset.rol;
+    if (acc === 'activo') cuerpo.activo = b.dataset.val === '1';
+    if (acc === 'clave') {
+      if (!fila.querySelector('.f-clave-m')) {
+        const f = document.createElement('form'); f.className = 'f-clave-m';
+        f.innerHTML = '<input name="clave" type="text" minlength="8" required placeholder="Clave nueva (mín. 8)" autocomplete="off"><button class="pri">Guardar</button>';
+        f.addEventListener('submit', async ev => {
+          ev.preventDefault();
+          try { await Nube.api('/api/usuarios', { accion: 'clave', id, clave: f.clave.value }); f.outerHTML = '<p class="msg">Clave cambiada. Entrégasela a la persona.</p>'; }
+          catch (err) { alertaFila(fila, err.message); }
+        });
+        fila.appendChild(f); f.clave.focus();
+      }
+      return;
+    }
+    if (acc === 'borrar' && b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = 'Confirmar borrar'; return; }
+    b.disabled = true;
+    try { await Nube.api('/api/usuarios', cuerpo); pintarEquipo(); }
+    catch (err) { b.disabled = false; alertaFila(fila, err.message); }
+  })));
+}
+function alertaFila(fila, txt) { let p = fila.querySelector('.msg.err'); if (!p) { p = document.createElement('p'); p.className = 'msg err'; fila.appendChild(p); } p.textContent = txt; }
+
 async function iniciarNube() {
-  if (!Nube.configurada()) return;
+  if (!Nube.configurada()) { pintarCuenta(); return; }
   pintarNube();
   const espera = setTimeout(() => { if (!nubeLista) { nubeLista = true; errorSync = 'La nube tarda en responder; puedes seguir usando la app.'; pintarNube(); } }, 10000);
   try {
     usuarioNube = await Nube.usuario();
-    Nube.alCambiarSesion(u => { const antes = usuarioNube; usuarioNube = u; pintarNube(); if (u && !antes) sincronizarAhora(); });
+    if (usuarioNube) { try { perfil = await Nube.miPerfil(); } catch (e) { perfil = null; } }
+    Nube.alCambiarSesion(async (u, evento) => {
+      if (evento === 'PASSWORD_RECOVERY') { recuperando = true; usuarioNube = u; ir('cuenta'); pintarCuenta(); return; }
+      const antes = usuarioNube; usuarioNube = u;
+      if (!u) { perfil = null; pintarNube(); pintarCuenta(); }
+      else if (!antes) await alEntrar();
+    });
   } catch (e) { errorSync = 'Sin conexión con la nube. Lo guardado queda en este equipo.'; }
-  clearTimeout(espera); nubeLista = true; pintarNube();
-  if (usuarioNube) sincronizarAhora();
+  clearTimeout(espera); nubeLista = true; pintarNube(); pintarCuenta();
+  if (usuarioNube && perfil && perfil.activo) sincronizarAhora();
   addEventListener('online', sincronizarAhora);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizarAhora(); });
+}
+
+// ===================== Probador de cortes con IA =====================
+const pruebas = {};   // id de corte -> Blob generado en esta sesión
+function aBase64(blob) { return new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); }); }
+async function fotoParaIA() {
+  const s = cur.src.frontal, k = Math.min(1, 1024 / Math.max(s.width, s.height)), c = document.createElement('canvas');
+  c.width = Math.round(s.width * k); c.height = Math.round(s.height * k);
+  c.getContext('2d').drawImage(s, 0, 0, c.width, c.height);
+  return aBase64(await new Promise(ok => c.toBlob(ok, 'image/jpeg', .9)));
+}
+function mostrarProbador() {
+  const r = cur.res, sug = sugerenciasCorte(r);
+  const chip = (id, tipo) => `<button type="button" class="corte ${tipo}" data-corte="${id}">${tipo === 'si' ? '✓ ' : tipo === 'no' ? '✕ ' : ''}${esc(CORTES[id].n)}${pruebas[id] || cur.fotos['prueba-' + id] ? ' •' : ''}</button>`;
+  $('#p-probador').innerHTML = `
+    <h2 class="titulo">Probar cortes</h2>
+    <p class="ayuda">${esc($('#nombre').value.trim())} · rostro ${esc(r.forma.toLowerCase())}${r.craneo ? ' · ' + esc(r.craneo.toLowerCase()) : ''}. Elige un corte y la IA lo dibuja sobre su foto frontal.</p>
+    <div class="comparar" id="comparar">
+      <img id="img-antes" alt="Foto original">
+      <div class="despues" id="despues" hidden><img id="img-despues" alt="Con el corte nuevo"></div>
+      <input type="range" min="0" max="100" value="50" id="deslizar" aria-label="Comparar antes y después" hidden>
+      <div class="cargando" id="cargando" hidden><span class="giro"></span><b id="txt-cargando">Generando corte…</b></div>
+      <span class="et et-a" hidden id="et-a">Antes</span><span class="et et-d" hidden id="et-d">Después</span>
+    </div>
+    <p class="msg" id="msg-probador" aria-live="polite"></p>
+    <div class="acciones" id="acc-prueba" hidden><button class="pri" id="b-guardar-prueba">Guardar en la ficha</button><button id="b-original">Ver original</button></div>
+    <h3 class="grupo si">Recomendados para su rostro</h3><div class="cortes">${sug.si.map(i => chip(i, 'si')).join('')}</div>
+    <h3 class="grupo no">No recomendados <small>(para mostrarle por qué)</small></h3><div class="cortes">${sug.no.map(i => chip(i, 'no')).join('')}</div>
+    <h3 class="grupo">Otros cortes</h3><div class="cortes">${sug.otros.map(i => chip(i, '')).join('')}</div>
+    <form id="f-otro" class="card gris" style="margin-top:14px"><label class="lbl" for="otro">Otro corte (descríbelo)</label>
+      <input id="otro" placeholder="Ej.: mullet moderno con degradado bajo" maxlength="300"><button class="pri" style="width:100%;margin-top:8px">Probar</button></form>
+    <button type="button" id="b-volver-ficha" style="width:100%">Volver a la ficha</button>`;
+  $('#img-antes').src = urlFoto('frontal');
+  let actual = null;
+  const rango = $('#deslizar'), desp = $('#despues');
+  const comp = $('#comparar');
+  const fijar = v => { desp.style.clipPath = `inset(0 0 0 ${v}%)`; comp.style.setProperty('--x', v + '%'); };
+  rango.addEventListener('input', () => fijar(rango.value));
+  const mostrar = (id, blob) => {
+    actual = id;
+    $('#img-despues').src = URL.createObjectURL(blob);
+    desp.hidden = false; rango.hidden = false; $('#et-a').hidden = false; $('#et-d').hidden = false;
+    rango.value = 50; fijar(50);
+    $('#acc-prueba').hidden = false;
+    const guardada = !!cur.fotos['prueba-' + id];
+    $('#b-guardar-prueba').textContent = guardada ? 'Guardado en la ficha' : 'Guardar en la ficha';
+    $('#b-guardar-prueba').disabled = guardada;
+  };
+  const probar = async (id, descripcion, nombre) => {
+    if (!usuarioNube || !perfil) { $('#msg-probador').textContent = 'Para usar el probador entra con tu cuenta (Historial o Cuenta).'; return; }
+    const ya = pruebas[id] || cur.fotos['prueba-' + id];
+    $('#msg-probador').textContent = nombre;
+    if (ya) { mostrar(id, ya); return; }
+    $('#cargando').hidden = false; $('#txt-cargando').textContent = `Probando ${nombre}…`;
+    document.querySelectorAll('.corte, #f-otro button').forEach(b => { b.disabled = true; });
+    try {
+      const j = await Nube.api('/api/probar', { imagen: await fotoParaIA(), corte: descripcion });
+      const blob = await (await fetch(`data:${j.tipo};base64,${j.imagen}`)).blob();
+      pruebas[id] = blob; mostrar(id, blob);
+      const b = document.querySelector(`[data-corte="${id}"]`); if (b && !b.textContent.endsWith('•')) b.textContent += ' •';
+    } catch (err) { $('#msg-probador').textContent = err.message; }
+    $('#cargando').hidden = true;
+    document.querySelectorAll('.corte, #f-otro button').forEach(b => { b.disabled = false; });
+  };
+  document.querySelectorAll('[data-corte]').forEach(b => b.addEventListener('click', () => {
+    const id = b.dataset.corte; probar(id, CORTES[id].p, CORTES[id].n);
+  }));
+  $('#f-otro').addEventListener('submit', e => {
+    e.preventDefault(); const t = $('#otro').value.trim(); if (!t) return;
+    probar('otro-' + t.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30), t, t);
+  });
+  $('#b-original').addEventListener('click', () => { rango.value = 100; fijar(100); });
+  $('#b-guardar-prueba').addEventListener('click', async () => {
+    if (!actual || !pruebas[actual]) return;
+    cur.fotos['prueba-' + actual] = pruebas[actual];
+    await guardar(true);
+    $('#b-guardar-prueba').textContent = 'Guardado en la ficha'; $('#b-guardar-prueba').disabled = true;
+  });
+  $('#b-volver-ficha').addEventListener('click', () => mostrarFicha());
+  ir('probador');
 }
 
 // ===================== Inicio =====================

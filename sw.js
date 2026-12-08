@@ -1,6 +1,6 @@
 // Service worker: la app funciona sin internet después de la primera carga.
 // Archivos propios: red primero (llegan las actualizaciones). Librerías y modelos: caché primero.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const PROPIA = 'visagismo-app-' + VERSION;
 const EXTERNA = 'visagismo-modelos-v1';
 const BASE = ['/', '/index.html', '/app.js', '/medidas.js', '/sync.js', '/config.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
