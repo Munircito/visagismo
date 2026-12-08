@@ -70,4 +70,8 @@ create policy "fotos equipo cambiar" on storage.objects for update to authentica
 create policy "fotos equipo borrar" on storage.objects for delete to authenticated
   using (bucket_id = 'fotos' and public.mi_rol() in ('super', 'admin'));
 
+-- Acceso del servidor (funciones de Vercel con la clave service_role)
+grant all on table public.perfiles to service_role;
+grant all on table public.analisis to service_role;
+
 notify pgrst, 'reload schema';
