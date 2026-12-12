@@ -202,8 +202,22 @@ async function ponerFoto(v, fuente) {
   refrescar(v);
 }
 
+function nuevaVisita(nombre, tel) {
+  try {
+    const quien = (cur && cur.pelo && cur.pelo.quien) || 'barbero';
+    cur = nuevo(quien);
+    $('#nombre').value = nombre || ''; $('#tel').value = tel || '';
+    Object.keys(VISTAS).forEach(v => { editando[v] = false; sel[v] = VISTAS[v].pts[0][0]; });
+    pintarPasos();
+  } catch (err) {
+    console.error(err);
+    $('#estado').textContent = 'Error al preparar el análisis: ' + err.message;
+  }
+  ir('nuevo');
+}
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'b-nueva-visita') { nuevaVisita(b.dataset.nombre, b.dataset.tel); return; }
   if (b.dataset.op) { const [k, val] = b.dataset.op.split('|'); cur.pelo[k] = val; pintarPelo(); return; }
   if (b.dataset.ed) { const v = b.dataset.ed; editando[v] = !editando[v]; refrescar(v); }
   if (b.dataset.quitar) { const v = b.dataset.quitar; ['src', 'fotos', 'puntos'].forEach(k => delete cur[k][v]); if (v === 'frontal') cur.comp = null; editando[v] = false; $('#ms-' + v).textContent = ''; refrescar(v); estadoNuevo(); }
@@ -465,11 +479,8 @@ function abrirCliente(k) {
       <small>${esc(v.resultado?.forma || '')}${v.resultado?.craneo ? ' · ' + esc(v.resultado.craneo) : ''}${v.notas ? ' · ' + esc(v.notas.slice(0, 60)) : ''}</small></span>
       <time>Ver ficha</time></button>`).join('')}`;
   $('#b-volver-hist').addEventListener('click', () => { pintarLista(); ir('historial'); });
-  $('#b-nueva-visita').addEventListener('click', () => {
-    const quien = cur.pelo.quien; cur = nuevo(quien);
-    $('#nombre').value = c.nombre; $('#tel').value = c.telefono || '';
-    pintarPasos(); ir('nuevo');
-  });
+  $('#b-nueva-visita').dataset.nombre = c.nombre;
+  $('#b-nueva-visita').dataset.tel = c.telefono || '';
   $('#p-cliente').querySelectorAll('[data-visita]').forEach(b => b.addEventListener('click', () => abrir(b.dataset.visita)));
   ir('cliente');
 }
