@@ -765,6 +765,88 @@ async function fotoParaIA() {
   c.getContext('2d').drawImage(s, 0, 0, c.width, c.height);
   return { imagen: await aBase64(await new Promise(ok => c.toBlob(ok, 'image/jpeg', .92))), ancho: s.width, alto: s.height };
 }
+// ---------- Mantener la cara original ----------
+// La IA cambia el pelo; después se pone encima la cara original (ojos, nariz, boca, mejillas, mandíbula),
+// alineada con la malla facial. Así la cara queda idéntica y no puede aparecer barba.
+const OVALO = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
+const ANCLAS = [33, 133, 362, 263, 1, 61, 291, 152, 168];
+function similitud(a, b) {   // transforma puntos a → b (escala, giro, traslado) por mínimos cuadrados
+  const n = a.length; let ax = 0, ay = 0, bx = 0, by = 0;
+  for (let i = 0; i < n; i++) { ax += a[i][0]; ay += a[i][1]; bx += b[i][0]; by += b[i][1]; }
+  ax /= n; ay /= n; bx /= n; by /= n;
+  let sxx = 0, sxy = 0, va = 0;
+  for (let i = 0; i < n; i++) {
+    const x = a[i][0] - ax, y = a[i][1] - ay, u = b[i][0] - bx, v = b[i][1] - by;
+    sxx += x * u + y * v; sxy += x * v - y * u; va += x * x + y * y;
+  }
+  const p = sxx / va, q = sxy / va;   // [p -q; q p]
+  return { a: p, b: q, c: -q, d: p, e: bx - (p * ax - q * ay), f: by - (q * ax + p * ay) };
+}
+async function mallaDe(src) {
+  const mp = await mediapipe(), cv = lienzoAnalisis(src), k = src.width / cv.width;
+  const r = mp.cara.detect(cv);
+  if (!r.faceLandmarks || !r.faceLandmarks.length) return null;
+  return r.faceLandmarks[0].map(p => [p.x * cv.width * k, p.y * cv.height * k]);
+}
+async function conservarCara(blobGen) {
+  try {
+    const orig = cur.src.frontal, gen = await createImageBitmap(blobGen);
+    const [lo, lg] = await Promise.all([mallaDe(orig), mallaDe(gen)]);
+    if (!lo || !lg) return blobGen;
+    const T = similitud(ANCLAS.map(i => lo[i]), ANCLAS.map(i => lg[i]));
+    const W = gen.width, H = gen.height;
+    const ap = ([x, y]) => [T.a * x + T.c * y + T.e, T.b * x + T.d * y + T.f];
+    // Máscara: óvalo de la cara desde un poco sobre las cejas hacia abajo (la frente queda libre para flequillos)
+    const cx = lo.reduce((s, p) => s + p[0], 0) / lo.length, cy = lo.reduce((s, p) => s + p[1], 0) / lo.length;
+    const cejaY = Math.min(lo[105][1], lo[334][1], lo[70][1], lo[300][1]);
+    const alto = Math.abs(lo[152][1] - lo[168][1]) || 1, tope = cejaY - alto * 0.06;
+    const poli = OVALO.map(i => { const p = lo[i]; return [cx + (p[0] - cx) * 0.96, Math.max(tope, cy + (p[1] - cy) * 0.97)]; }).map(ap);
+    const red = 8, m = document.createElement('canvas');           // máscara a baja resolución = bordes suaves
+    m.width = Math.ceil(W / red); m.height = Math.ceil(H / red);
+    const gm = m.getContext('2d'); gm.fillStyle = '#fff'; gm.beginPath();
+    poli.forEach(([x, y], i) => (i ? gm.lineTo(x / red, y / red) : gm.moveTo(x / red, y / red))); gm.closePath(); gm.fill();
+    const cara = document.createElement('canvas'); cara.width = W; cara.height = H;
+    const gc = cara.getContext('2d');
+    gc.setTransform(T.a, T.b, T.c, T.d, T.e, T.f); gc.drawImage(orig, 0, 0); gc.setTransform(1, 0, 0, 1, 0, 0);
+    gc.globalCompositeOperation = 'destination-in'; gc.imageSmoothingEnabled = true; gc.imageSmoothingQuality = 'high';
+    gc.drawImage(m, 0, 0, W, H);
+    const out = document.createElement('canvas'); out.width = W; out.height = H;
+    const go = out.getContext('2d'); go.drawImage(gen, 0, 0); go.drawImage(cara, 0, 0);
+    return await new Promise(ok => out.toBlob(b => ok(b || blobGen), 'image/jpeg', 0.92));
+  } catch (e) { console.warn('No se pudo conservar la cara', e); return blobGen; }
+}
+
+// ---------- Dictado por voz ----------
+function activarDictado(boton, campo, msg) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let rec = null, escuchando = false, base = '';
+  boton.addEventListener('click', () => {
+    if (!SR) {
+      campo.focus();
+      msg.textContent = 'Toca el micrófono de tu teclado para dictar (este navegador no permite dictado directo).';
+      return;
+    }
+    if (escuchando && rec) { rec.stop(); return; }
+    try {
+      rec = new SR(); rec.lang = 'es-CL'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+      base = campo.value.trim() ? campo.value.trim() + ' ' : '';
+      rec.onstart = () => { escuchando = true; boton.setAttribute('aria-pressed', 'true'); msg.textContent = 'Te escucho… describe el corte.'; };
+      rec.onresult = ev => {
+        let txt = '';
+        for (let i = 0; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
+        campo.value = (base + txt).slice(0, 300);
+      };
+      rec.onerror = ev => {
+        msg.textContent = ev.error === 'not-allowed' || ev.error === 'service-not-allowed'
+          ? 'Permite el micrófono para este sitio, o usa el micrófono del teclado.'
+          : ev.error === 'no-speech' ? 'No se escuchó nada. Toca de nuevo y habla.' : 'No se pudo dictar. Usa el micrófono del teclado.';
+      };
+      rec.onend = () => { escuchando = false; boton.setAttribute('aria-pressed', 'false'); if (/escucho/.test(msg.textContent)) msg.textContent = campo.value ? 'Listo. Revisa el texto y toca Probar.' : ''; };
+      rec.start();
+    } catch (e) { msg.textContent = 'No se pudo usar el micrófono. Usa el micrófono del teclado.'; }
+  });
+}
+
 function mostrarProbador() {
   const r = cur.res, sug = sugerenciasCorte(r);
   const chip = (id, tipo) => `<button type="button" class="corte ${tipo}" data-corte="${id}">${tipo === 'si' ? '✓ ' : tipo === 'no' ? '✕ ' : ''}${esc(CORTES[id].n)}${pruebas[id] || cur.fotos['prueba-' + id] ? ' •' : ''}</button>`;
@@ -783,8 +865,11 @@ function mostrarProbador() {
     <h3 class="grupo si">Recomendados para su rostro</h3><div class="cortes">${sug.si.map(i => chip(i, 'si')).join('')}</div>
     <h3 class="grupo no">No recomendados <small>(para mostrarle por qué)</small></h3><div class="cortes">${sug.no.map(i => chip(i, 'no')).join('')}</div>
     <h3 class="grupo">Otros cortes</h3><div class="cortes">${sug.otros.map(i => chip(i, '')).join('')}</div>
-    <form id="f-otro" class="card gris" style="margin-top:14px"><label class="lbl" for="otro">Otro corte (descríbelo)</label>
-      <input id="otro" placeholder="Ej.: mullet moderno con degradado bajo" maxlength="300"><button class="pri" style="width:100%;margin-top:8px">Probar</button></form>
+    <form id="f-otro" class="card gris" style="margin-top:14px"><label class="lbl" for="otro">Otro corte (descríbelo o díctalo)</label>
+      <div class="fila-voz"><textarea id="otro" rows="2" placeholder="Ej.: mullet moderno con degradado bajo y textura arriba" maxlength="300"></textarea>
+        <button type="button" id="b-hablar" class="mic" aria-label="Dictar el corte con la voz" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
+      <p class="msg" id="msg-voz"></p>
+      <button class="pri" style="width:100%;margin-top:4px">Probar</button></form>
     <button type="button" id="b-volver-ficha" style="width:100%">Volver a la ficha</button>`;
   $('#img-antes').src = urlFoto('frontal');
   let actual = null;
@@ -813,7 +898,9 @@ function mostrarProbador() {
       const j = await Nube.api('/api/probar', { ...(await fotoParaIA()), corte: descripcion });
       const tipo = j.imagen.startsWith('iVBOR') ? 'image/png' : 'image/jpeg';
       const blob = await (await fetch(`data:${tipo};base64,${j.imagen}`)).blob();
-      pruebas[id] = blob; mostrar(id, blob);
+      $('#txt-cargando').textContent = 'Ajustando para mantener su cara…';
+      const final = await conservarCara(blob);
+      pruebas[id] = final; mostrar(id, final);
       const b = document.querySelector(`[data-corte="${id}"]`); if (b && !b.textContent.endsWith('•')) b.textContent += ' •';
     } catch (err) { $('#msg-probador').textContent = err.message; }
     $('#cargando').hidden = true;
@@ -827,6 +914,7 @@ function mostrarProbador() {
     probar('otro-' + t.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30), t, t);
   });
   $('#b-original').addEventListener('click', () => { rango.value = 100; fijar(100); });
+  activarDictado($('#b-hablar'), $('#otro'), $('#msg-voz'));
   $('#b-guardar-prueba').addEventListener('click', async () => {
     if (!actual || !pruebas[actual]) return;
     cur.fotos['prueba-' + actual] = pruebas[actual];

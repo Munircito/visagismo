@@ -167,6 +167,12 @@ body.cam-abierta{overflow:hidden}
 .f-clave-m{display:flex;gap:8px;margin-top:8px}.f-clave-m input{min-height:42px}.f-clave-m button{min-height:42px}
 .msg.err{color:var(--red2)}
 button,.btn,.item{-webkit-user-select:none;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.fila-voz{display:flex;gap:8px;align-items:stretch}
+.fila-voz textarea{flex:1;resize:vertical;min-height:56px}
+.mic{flex:none;width:56px;min-height:56px;padding:0;border-radius:16px;background:linear-gradient(135deg,var(--blue2),var(--blue));border:0}
+.mic svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}
+.mic[aria-pressed=true]{background:linear-gradient(135deg,var(--red2),var(--red));animation:latido 1s ease-in-out infinite}
+@keyframes latido{50%{box-shadow:0 0 0 8px rgba(225,29,46,.25)}}
 #toast-error{position:fixed;left:12px;right:12px;top:calc(70px + env(safe-area-inset-top));z-index:200;background:#7f1d1d;color:#fff;padding:12px 14px;border-radius:14px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
 .volver{min-height:40px;padding:0 14px;border-radius:99px;font-size:14px;margin-bottom:10px;background:rgba(255,255,255,.06)}
 .perfil-cab{display:flex;gap:16px;align-items:center}
