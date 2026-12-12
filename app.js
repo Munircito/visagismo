@@ -1,7 +1,7 @@
 // Visagismo Dueik — interfaz, cámara en vivo, MediaPipe en el celular y almacenamiento local.
 import {
   VISTAS, OPC, CLASE, plantilla, grosorPelo, medir, fichaTexto, FACE, SKULL,
-  frontalDesde, perfilDesde, cenitalDesde, mascara, region, CORTES, sugerenciasCorte,
+  frontalDesde, perfilDesde, cenitalDesde, mascara, region, CORTES, sugerenciasCorte, recRostro, recCraneo,
 } from './medidas.js';
 import * as Nube from './sync.js';
 
@@ -115,7 +115,7 @@ async function recargar() { registros = (await BD.todos()).filter(r => !r.borrad
 let cur = nuevo();
 const editando = {}, sel = {};
 function nuevo(quien = 'barbero') {
-  return { id: null, fecha: null, notas: '', fotos: {}, src: {}, puntos: {}, comp: null, avisos: {}, pelo: { quien, largo: 'mojado', textura: 'liso' } };
+  return { id: null, fecha: null, notas: '', fotos: {}, src: {}, puntos: {}, comp: null, avisos: {}, pelo: { quien, sexo: 'hombre', deseado: 'medio', largo: 'mojado', textura: 'liso' } };
 }
 
 // ===================== Navegación =====================
@@ -140,8 +140,9 @@ $('#t-nuevo').addEventListener('click', () => {
 function pintarPelo() {
   document.querySelectorAll('#p-nuevo .seg[data-grupo]').forEach(g => {
     const k = g.dataset.grupo;
-    g.innerHTML = OPC[k].map(o => `<button type="button" data-op="${k}|${o[0]}" aria-pressed="${cur.pelo[k] === o[0]}">${o[1]}${k === 'largo' && o[2] ? `<small>${o[2]}</small>` : ''}</button>`).join('');
+    g.innerHTML = OPC[k].map(o => `<button type="button" data-op="${k}|${o[0]}" aria-pressed="${cur.pelo[k] === o[0]}">${o[1]}${typeof o[2] === 'string' && o[2] ? `<small>${o[2]}</small>` : ''}</button>`).join('');
   });
+  $('#campo-deseado').hidden = cur.pelo.sexo !== 'mujer';
   const seco = cur.pelo.largo !== 'mojado', t = grosorPelo(cur.pelo);
   $('#campo-textura').hidden = !seco || cur.pelo.largo === 'rapado';
   $('#nota-pelo').textContent = seco
@@ -324,7 +325,7 @@ const urls = {};
 function urlFoto(v) { const b = cur.fotos[v]; if (!b) return null; if (!urls[v] || urls[v].b !== b) { if (urls[v]) URL.revokeObjectURL(urls[v].u); urls[v] = { b, u: URL.createObjectURL(b) }; } return urls[v].u; }
 function mostrarFicha() {
   const r = medir(cur.puntos, cur.pelo, cur.comp); cur.res = r;
-  const fc = FACE[r.forma], ks = r.craneo && SKULL[r.craneo], li = a => a.map(x => `<li>${esc(x)}</li>`).join('');
+  const fc = recRostro(r.forma, cur.pelo.sexo), ks = recCraneo(r.craneo, cur.pelo.sexo), li = a => a.map(x => `<li>${esc(x)}</li>`).join('');
   const nombre = $('#nombre').value.trim(), fecha = cur.fecha ? new Date(cur.fecha) : new Date(), c = cur.comp;
   const kCli = claveCliente(nombre), tienePerfil = registros.some(x => claveCliente(x.cliente) === kCli);
   $('#p-ficha').innerHTML = `${tienePerfil ? `<button type="button" class="volver" id="b-perfil">← Perfil de ${esc(nombre)}</button>` : ''}<h2 class="titulo">${esc(nombre)}</h2>
@@ -337,15 +338,15 @@ function mostrarFicha() {
     <div class="kpi"><small>Temperamento</small><strong>${r.temp[0]}</strong><span>${r.temp[1]}</span></div>
   </div>
   ${r.pelo.cm > 0 ? `<p class="nota">Pelo seco: se descontaron unos ${String(r.pelo.cm).replace('.', ',')} cm por lado. Precisión del cráneo: <b>${r.pelo.conf}</b>.${r.pelo.conf === 'baja' ? ' Para un resultado firme, repetir con el pelo mojado.' : ''}</p>` : ''}
-  <button type="button" class="probar-cta" id="btn-probar"><span class="logo"><i></i></span><span><b>Probar cortes con IA</b><small>Ver al cliente con los cortes recomendados y los que no</small></span></button>
-  ${(() => { const ps = Object.keys(cur.fotos).filter(k => k.startsWith('prueba-')); return ps.length ? `<h3 class="grupo">Cortes probados</h3><div class="fotos">${ps.map(k => `<figure class="fig-prueba"><img src="${urlFoto(k)}" alt=""><figcaption>${esc((CORTES[k.slice(7)] || { n: k.slice(7).replace(/^otro-/, '').replace(/-/g, ' ') }).n)}</figcaption></figure>`).join('')}</div>` : ''; })()}
+  <button type="button" class="probar-cta" id="btn-probar"><span class="logo"><i></i></span><span><b>Probar cortes y color</b><small>Cortes recomendados y no recomendados con IA, y cambio de color de pelo</small></span></button>
+  ${(() => { const ps = Object.keys(cur.fotos).filter(k => k.startsWith('prueba-')); return ps.length ? `<h3 class="grupo">Cortes probados</h3><div class="fotos">${ps.map(k => `<figure class="fig-prueba"><img src="${urlFoto(k)}" alt=""><figcaption>${esc(nombrePrueba(k.slice(7)))}</figcaption></figure>`).join('')}</div>` : ''; })()}
   <div class="acciones">
     <button class="pri ancho" id="btn-guardar">${cur.id ? 'Guardar cambios' : 'Guardar en historial'}</button>
     <button id="btn-editar">Editar puntos</button><button id="btn-compartir">Compartir</button>
   </div>
   <p class="msg" id="msg-ficha" aria-live="polite"></p>
   <div class="card rec"><h3>Rostro ${r.forma.toLowerCase()}</h3><p class="ayuda" style="margin-top:0">${fc.d}</p>
-    <b>Corte</b><ul>${li(fc.c)}</ul><b>Barba</b><ul>${li(fc.b)}</ul>${fc.x.length ? `<b class="no">Evitar</b><ul>${li(fc.x)}</ul>` : ''}</div>
+    <b>Corte</b><ul>${li(fc.c)}</ul><b>${fc.bt}</b><ul>${li(fc.b)}</ul>${fc.x.length ? `<b class="no">Evitar</b><ul>${li(fc.x)}</ul>` : ''}</div>
   ${ks ? `<div class="card rec"><h3>Cráneo ${r.subtipo}</h3><p class="ayuda" style="margin-top:0">${ks.d}</p><ul>${li(ks.c)}</ul>${ks.x.length ? `<b class="no">Evitar</b><ul>${li(ks.x)}</ul>` : ''}</div>` : ''}
   ${r.aj.length ? `<div class="card rec"><h3>Ajustes finos</h3><ul>${li(r.aj)}</ul></div>` : ''}
   <div class="card rec"><h3>Tercios faciales</h3>
@@ -481,9 +482,9 @@ function abrirCliente(k) {
       <div class="kpi"><small>Perfil</small><strong>${esc(res.perfil ? res.perfil.t : 'Sin datos')}</strong></div>
       <div class="kpi"><small>Temperamento</small><strong>${esc(res.temp ? res.temp[0] : '—')}</strong></div>
     </div>
-    ${FACE[res.forma] ? `<div class="card rec"><h3>Cortes que le quedan</h3><ul>${FACE[res.forma].c.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-      <b class="no">Evitar</b><ul>${FACE[res.forma].x.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}` : ''}
-    ${pruebasTodas.length ? `<h3 class="grupo">Cortes probados</h3><div class="fotos">${pruebasTodas.map(p => `<figure class="fig-prueba"><img src="${urlBlob(p.b)}" alt=""><figcaption>${esc((CORTES[p.id] || { n: p.id.replace(/^otro-/, '').replace(/-/g, ' ') }).n)}</figcaption></figure>`).join('')}</div>` : ''}
+    ${(fr => fr ? `<div class="card rec"><h3>Cortes que le quedan</h3><ul>${fr.c.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+      <b class="no">Evitar</b><ul>${fr.x.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '')(recRostro(res.forma, r.pelo && r.pelo.sexo))}` : ''}
+    ${pruebasTodas.length ? `<h3 class="grupo">Cortes probados</h3><div class="fotos">${pruebasTodas.map(p => `<figure class="fig-prueba"><img src="${urlBlob(p.b)}" alt=""><figcaption>${esc(nombrePrueba(p.id))}</figcaption></figure>`).join('')}</div>` : ''}
     <h3 class="grupo">Visitas</h3>
     ${c.visitas.map(v => `<button type="button" class="item" data-visita="${esc(v.id)}">
       ${v.fotos && v.fotos.frontal ? `<img src="${urlBlob(v.fotos.frontal)}" alt="">` : '<span class="ph"></span>'}
@@ -756,7 +757,9 @@ async function iniciarNube() {
 }
 
 // ===================== Probador de cortes con IA =====================
-const pruebas = {};   // id de corte -> Blob generado en esta sesión
+// Pruebas generadas en esta sesión, separadas por foto frontal (cada cliente tiene las suyas)
+const pruebasPorFoto = new WeakMap();
+function pruebasDe(foto) { if (!pruebasPorFoto.has(foto)) pruebasPorFoto.set(foto, {}); return pruebasPorFoto.get(foto); }
 function aBase64(blob) { return new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); }); }
 // El modelo gratuito acepta fotos de menos de 512 px por lado
 async function fotoParaIA() {
@@ -847,39 +850,97 @@ function activarDictado(boton, campo, msg) {
   });
 }
 
+// ---------- Color de pelo (sin IA: solo cambia el color, el corte queda igual) ----------
+const COLORES = [
+  ['natural', 'Natural', null], ['negro', 'Negro', '#17130f'], ['castOscuro', 'Castaño oscuro', '#3b2519'], ['castano', 'Castaño', '#5c3a24'],
+  ['castClaro', 'Castaño claro', '#8a5c3a'], ['chocolate', 'Chocolate', '#4a2a1e'], ['caoba', 'Caoba', '#6e2a1f'], ['cobrizo', 'Cobrizo', '#a8502a'],
+  ['rubioOscuro', 'Rubio oscuro', '#9c7a4f'], ['miel', 'Rubio miel', '#c0914f'], ['rubio', 'Rubio', '#d9b878'], ['platinado', 'Platinado', '#e9e3d3'],
+  ['gris', 'Gris', '#9b9b9b'], ['rojo', 'Rojo', '#a3161f'], ['rosado', 'Rosado', '#d97ea4'], ['violeta', 'Violeta', '#6a3d9a'], ['azul', 'Azul', '#2c4fa3'],
+];
+function nombrePrueba(id) {
+  return id.split('__').map(x => x.startsWith('color-') ? 'Color ' + ((COLORES.find(c => c[0] === x.slice(6)) || [, x.slice(6)])[1]).toLowerCase()
+    : (CORTES[x] || { n: x.replace(/^otro-/, '').replace(/-/g, ' ') }).n).join(' + ');
+}
+async function teñir(blob, hex) {
+  const img = await createImageBitmap(blob), k = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const W = Math.round(img.width * k), H = Math.round(img.height * k);
+  const mp = await mediapipe(), cv = lienzoAnalisis(img), cl = clasesDe(mp, cv);
+  // Máscara del pelo (clase 1), suavizada al escalarla
+  const m = document.createElement('canvas'); m.width = cv.width; m.height = cv.height;
+  const gm = m.getContext('2d'), md = gm.createImageData(cv.width, cv.height);
+  let hay = 0;
+  for (let i = 0; i < cl.length; i++) if (cl[i] === CLASE.PELO) { md.data[i * 4 + 3] = 255; hay++; }
+  if (hay < cl.length * 0.01) throw new Error('No se encontró pelo en la foto para cambiarle el color.');
+  gm.putImageData(md, 0, 0);
+  const chico = document.createElement('canvas'); chico.width = Math.max(1, Math.round(cv.width / 3)); chico.height = Math.max(1, Math.round(cv.height / 3));
+  const gch = chico.getContext('2d'); gch.imageSmoothingEnabled = true; gch.drawImage(m, 0, 0, chico.width, chico.height);
+  const mg = document.createElement('canvas'); mg.width = W; mg.height = H;
+  const gmg = mg.getContext('2d'); gmg.imageSmoothingEnabled = true; gmg.imageSmoothingQuality = 'high'; gmg.drawImage(chico, 0, 0, W, H);
+  const alfa = gmg.getImageData(0, 0, W, H).data;
+  const out = document.createElement('canvas'); out.width = W; out.height = H;
+  const go = out.getContext('2d'); go.drawImage(img, 0, 0, W, H);
+  const id = go.getImageData(0, 0, W, H), d = id.data;
+  let suma = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) if (alfa[i + 3] > 160) { suma += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++; }
+  const media = n ? suma / n : 80;
+  const tr = parseInt(hex.slice(1, 3), 16), tg = parseInt(hex.slice(3, 5), 16), tb = parseInt(hex.slice(5, 7), 16);
+  const tY = 0.299 * tr + 0.587 * tg + 0.114 * tb, kc = 0.5 + 0.7 * (tY / 255);   // colores oscuros: menos brillo heredado
+  for (let i = 0; i < d.length; i += 4) {
+    const a = alfa[i + 3]; if (!a) continue;
+    const Y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2], dd = (Y - media) * kc, f = (a / 255) * 0.92;
+    d[i] += (Math.min(255, Math.max(0, tr + dd)) - d[i]) * f;
+    d[i + 1] += (Math.min(255, Math.max(0, tg + dd)) - d[i + 1]) * f;
+    d[i + 2] += (Math.min(255, Math.max(0, tb + dd)) - d[i + 2]) * f;
+  }
+  go.putImageData(id, 0, 0);
+  return new Promise((ok, mal) => out.toBlob(b => (b ? ok(b) : mal(new Error('No se pudo crear la imagen.'))), 'image/jpeg', 0.92));
+}
+
 function mostrarProbador() {
-  const r = cur.res, sug = sugerenciasCorte(r);
-  const chip = (id, tipo) => `<button type="button" class="corte ${tipo}" data-corte="${id}">${tipo === 'si' ? '✓ ' : tipo === 'no' ? '✕ ' : ''}${esc(CORTES[id].n)}${pruebas[id] || cur.fotos['prueba-' + id] ? ' •' : ''}</button>`;
+  const r = cur.res, mujer = cur.pelo.sexo === 'mujer';
+  const pruebas = pruebasDe(cur.src.frontal);
+  const yaProbado = id => pruebas[id] || cur.fotos['prueba-' + id];
+  const chip = (id, tipo) => `<button type="button" class="corte ${tipo}" data-corte="${id}">${tipo === 'si' ? '✓ ' : tipo === 'no' ? '✕ ' : ''}${esc(CORTES[id].n)}${yaProbado(id) ? ' •' : ''}</button>`;
   $('#p-probador').innerHTML = `
-    <h2 class="titulo">Probar cortes</h2>
-    <p class="ayuda">${esc($('#nombre').value.trim())} · rostro ${esc(r.forma.toLowerCase())}${r.craneo ? ' · ' + esc(r.craneo.toLowerCase()) : ''}. Elige un corte y la IA lo dibuja sobre su foto frontal. Gratis, con un cupo de pruebas por día.</p>
+    <h2 class="titulo">Probador</h2>
+    <p class="ayuda">${esc($('#nombre').value.trim())} · ${mujer ? 'mujer' : 'hombre'} · rostro ${esc(r.forma.toLowerCase())}${r.craneo ? ' · ' + esc(r.craneo.toLowerCase()) : ''}. Elige un corte y la IA lo dibuja sobre su foto frontal (gratis, con cupo diario). El color se cambia al instante, sin tocar el corte.</p>
     <div class="comparar" id="comparar">
       <img id="img-antes" alt="Foto original">
-      <div class="despues" id="despues" hidden><img id="img-despues" alt="Con el corte nuevo"></div>
+      <div class="despues" id="despues" hidden><img id="img-despues" alt="Con el cambio"></div>
       <input type="range" min="0" max="100" value="50" id="deslizar" aria-label="Comparar antes y después" hidden>
       <div class="cargando" id="cargando" hidden><span class="giro"></span><b id="txt-cargando">Generando corte…</b></div>
       <span class="et et-a" hidden id="et-a">Antes</span><span class="et et-d" hidden id="et-d">Después</span>
     </div>
     <p class="msg" id="msg-probador" aria-live="polite"></p>
     <div class="acciones" id="acc-prueba" hidden><button class="pri" id="b-guardar-prueba">Guardar en la ficha</button><button id="b-original">Ver original</button></div>
-    <h3 class="grupo si">Recomendados para su rostro</h3><div class="cortes">${sug.si.map(i => chip(i, 'si')).join('')}</div>
-    <h3 class="grupo no">No recomendados <small>(para mostrarle por qué)</small></h3><div class="cortes">${sug.no.map(i => chip(i, 'no')).join('')}</div>
-    <h3 class="grupo">Otros cortes</h3><div class="cortes">${sug.otros.map(i => chip(i, '')).join('')}</div>
+    <h3 class="grupo">Color de pelo <small>(se aplica sobre lo que estás viendo)</small></h3>
+    <div class="colores" id="colores">${COLORES.map(([k, n, h]) => `<button type="button" class="color" data-color="${k}" aria-pressed="${k === 'natural'}"><i style="${h ? 'background:' + h : ''}" class="${h ? '' : 'nat'}"></i><span>${n}</span></button>`).join('')}</div>
+    ${mujer ? `<div class="campo" style="margin-top:16px"><span class="lbl">Largo que quiere</span><div class="seg" id="seg-largo-p">${OPC.deseado.map(o => `<button type="button" data-largop="${o[0]}" aria-pressed="${cur.pelo.deseado === o[0]}">${o[1]}<small>${o[2]}</small></button>`).join('')}</div></div>` : ''}
+    <div id="lista-cortes"></div>
     <form id="f-otro" class="card gris" style="margin-top:14px"><label class="lbl" for="otro">Otro corte (descríbelo o díctalo)</label>
-      <div class="fila-voz"><textarea id="otro" rows="2" placeholder="Ej.: mullet moderno con degradado bajo y textura arriba" maxlength="300"></textarea>
+      <div class="fila-voz"><textarea id="otro" rows="2" placeholder="${mujer ? 'Ej.: melena a los hombros con capas y flequillo cortina' : 'Ej.: mullet moderno con degradado bajo y textura arriba'}" maxlength="300"></textarea>
         <button type="button" id="b-hablar" class="mic" aria-label="Dictar el corte con la voz" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
       <p class="msg" id="msg-voz"></p>
       <button class="pri" style="width:100%;margin-top:4px">Probar</button></form>
     <button type="button" id="b-volver-ficha" style="width:100%">Volver a la ficha</button>`;
+  const pintarCortes = () => {
+    const sug = sugerenciasCorte(r, { sexo: cur.pelo.sexo, largo: mujer ? cur.pelo.deseado : null });
+    $('#lista-cortes').innerHTML = `
+      <h3 class="grupo si">Recomendados para su rostro${mujer ? ` <small>(${esc(cur.pelo.deseado)})</small>` : ''}</h3><div class="cortes">${sug.si.map(i => chip(i, 'si')).join('') || '<p class="ayuda">Sin cortes para este largo.</p>'}</div>
+      ${sug.no.length ? `<h3 class="grupo no">No recomendados <small>(para mostrarle por qué)</small></h3><div class="cortes">${sug.no.map(i => chip(i, 'no')).join('')}</div>` : ''}
+      ${sug.otros.length ? `<h3 class="grupo">Otros cortes</h3><div class="cortes">${sug.otros.map(i => chip(i, '')).join('')}</div>` : ''}`;
+  };
+  pintarCortes();
   $('#img-antes').src = urlFoto('frontal');
-  let actual = null;
-  const rango = $('#deslizar'), desp = $('#despues');
-  const comp = $('#comparar');
+  let actual = null, base = null, ocupado = false;   // actual: lo que se ve; base: corte sobre el que se aplica el color
+  const rango = $('#deslizar'), desp = $('#despues'), comp = $('#comparar');
   const fijar = v => { desp.style.clipPath = `inset(0 0 0 ${v}%)`; comp.style.setProperty('--x', v + '%'); };
   rango.addEventListener('input', () => fijar(rango.value));
+  const marcarColor = k => document.querySelectorAll('[data-color]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.color === k)));
   const mostrar = (id, blob) => {
     actual = id;
-    $('#img-despues').src = URL.createObjectURL(blob);
+    const img = $('#img-despues'); if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+    img.dataset.url = URL.createObjectURL(blob); img.src = img.dataset.url;
     desp.hidden = false; rango.hidden = false; $('#et-a').hidden = false; $('#et-d').hidden = false;
     rango.value = 50; fijar(50);
     $('#acc-prueba').hidden = false;
@@ -887,31 +948,56 @@ function mostrarProbador() {
     $('#b-guardar-prueba').textContent = guardada ? 'Guardado en la ficha' : 'Guardar en la ficha';
     $('#b-guardar-prueba').disabled = guardada;
   };
+  const ocultar = () => { actual = null; desp.hidden = true; rango.hidden = true; $('#et-a').hidden = true; $('#et-d').hidden = true; $('#acc-prueba').hidden = true; };
+  const bloquear = si => { ocupado = si; document.querySelectorAll('.corte, .color, #f-otro button').forEach(b => { b.disabled = si; }); };
   const probar = async (id, descripcion, nombre) => {
-    if (!usuarioNube || !perfil) { $('#msg-probador').textContent = 'Para usar el probador entra con tu cuenta (Historial o Cuenta).'; return; }
-    const ya = pruebas[id] || cur.fotos['prueba-' + id];
-    $('#msg-probador').textContent = nombre;
-    if (ya) { mostrar(id, ya); return; }
+    if (ocupado) return;
+    if (!usuarioNube || !perfil) { $('#msg-probador').textContent = 'Para probar cortes entra con tu cuenta (Historial o Cuenta). El color funciona sin cuenta.'; return; }
+    $('#msg-probador').textContent = nombre; marcarColor('natural');
+    const ya = yaProbado(id);
+    if (ya) { base = id; mostrar(id, ya); return; }
     $('#cargando').hidden = false; $('#txt-cargando').textContent = `Probando ${nombre}…`;
-    document.querySelectorAll('.corte, #f-otro button').forEach(b => { b.disabled = true; });
+    bloquear(true);
     try {
       const j = await Nube.api('/api/probar', { ...(await fotoParaIA()), corte: descripcion });
       const tipo = j.imagen.startsWith('iVBOR') ? 'image/png' : 'image/jpeg';
       const blob = await (await fetch(`data:${tipo};base64,${j.imagen}`)).blob();
       $('#txt-cargando').textContent = 'Ajustando para mantener su cara…';
       const final = await conservarCara(blob);
-      pruebas[id] = final; mostrar(id, final);
+      pruebas[id] = final; base = id; mostrar(id, final);
       const b = document.querySelector(`[data-corte="${id}"]`); if (b && !b.textContent.endsWith('•')) b.textContent += ' •';
     } catch (err) { $('#msg-probador').textContent = err.message; }
-    $('#cargando').hidden = true;
-    document.querySelectorAll('.corte, #f-otro button').forEach(b => { b.disabled = false; });
+    $('#cargando').hidden = true; bloquear(false);
   };
-  document.querySelectorAll('[data-corte]').forEach(b => b.addEventListener('click', () => {
-    const id = b.dataset.corte; probar(id, CORTES[id].p, CORTES[id].n);
-  }));
+  const colorear = async k => {
+    if (ocupado) return;
+    marcarColor(k);
+    if (k === 'natural') { if (base && yaProbado(base)) mostrar(base, yaProbado(base)); else ocultar(); $('#msg-probador').textContent = base ? nombrePrueba(base) : ''; return; }
+    const id = (base ? base + '__' : '') + 'color-' + k, nombre = nombrePrueba(id);
+    $('#msg-probador').textContent = nombre;
+    const ya = yaProbado(id); if (ya) { mostrar(id, ya); return; }
+    const origen = base ? yaProbado(base) : cur.fotos.frontal;
+    if (!origen) return;
+    $('#cargando').hidden = false; $('#txt-cargando').textContent = 'Cambiando el color…';
+    bloquear(true);
+    try {
+      const hex = COLORES.find(c => c[0] === k)[2];
+      const blob = await teñir(origen, hex);
+      pruebas[id] = blob; mostrar(id, blob);
+    } catch (err) { $('#msg-probador').textContent = err.message || 'No se pudo cambiar el color.'; marcarColor('natural'); }
+    $('#cargando').hidden = true; bloquear(false);
+  };
+  const pp = $('#p-probador'); if (pp._clic) pp.removeEventListener('click', pp._clic);
+  pp._clic = e => {
+    const c = e.target.closest('[data-corte]'); if (c) { const id = c.dataset.corte; probar(id, CORTES[id].p, CORTES[id].n); return; }
+    const co = e.target.closest('[data-color]'); if (co) { colorear(co.dataset.color); return; }
+    const l = e.target.closest('[data-largop]');
+    if (l) { cur.pelo.deseado = l.dataset.largop; document.querySelectorAll('[data-largop]').forEach(b => b.setAttribute('aria-pressed', String(b === l))); pintarCortes(); }
+  };
+  pp.addEventListener('click', pp._clic);
   $('#f-otro').addEventListener('submit', e => {
     e.preventDefault(); const t = $('#otro').value.trim(); if (!t) return;
-    probar('otro-' + t.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30), t, t);
+    probar('otro-' + t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 30), t, t);
   });
   $('#b-original').addEventListener('click', () => { rango.value = 100; fijar(100); });
   activarDictado($('#b-hablar'), $('#otro'), $('#msg-voz'));

@@ -149,6 +149,13 @@ body.cam-abierta{overflow:hidden}
 .probar-cta b{display:block;font-size:16px}.probar-cta small{display:block;color:var(--mut);font-weight:400;font-size:13px}
 .grupo{font-size:16px;margin:18px 0 8px;color:#d4d4d8}.grupo.si{color:#4ade80}.grupo.no{color:var(--red2)}.grupo small{color:var(--mut);font-weight:400;font-family:Inter,sans-serif}
 .cortes{display:flex;flex-wrap:wrap;gap:8px}
+.colores{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 10px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.colores::-webkit-scrollbar{display:none}
+.color{flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;width:68px;min-height:0;padding:8px 2px;border-radius:16px;font-size:11.5px;line-height:1.15;background:transparent;border:1px solid transparent}
+.color i{width:40px;height:40px;border-radius:50%;border:2px solid rgba(255,255,255,.25);box-shadow:inset 0 -8px 14px rgba(0,0,0,.35),inset 0 6px 10px rgba(255,255,255,.18)}
+.color i.nat{background:conic-gradient(#17130f,#5c3a24,#d9b878,#9b9b9b,#17130f)}
+.color[aria-pressed=true]{border-color:rgba(255,255,255,.35);background:rgba(255,255,255,.06)}
+.color[aria-pressed=true] i{border-color:#fff}
 .corte{min-height:42px;border-radius:99px;font-size:14px;padding:0 14px}
 .corte.si{border-color:rgba(74,222,128,.45)}.corte.no{border-color:rgba(255,77,90,.45)}
 .comparar{position:relative;border-radius:22px;overflow:hidden;background:#000;aspect-ratio:3/4;max-height:70vh;margin:0 auto;border:1px solid var(--line)}
@@ -207,6 +214,8 @@ button,.btn,.item{-webkit-user-select:none;user-select:none;touch-action:manipul
     <div class="campo"><label for="nombre">Cliente</label><input id="nombre" list="clientes-dl" autocomplete="off" placeholder="Nombre del cliente"></div>
     <datalist id="clientes-dl"></datalist>
     <div class="campo"><label for="tel">Teléfono (opcional)</label><input id="tel" type="tel" inputmode="tel" autocomplete="off"></div>
+    <div class="campo"><span class="lbl">Sexo</span><div class="seg" data-grupo="sexo"></div></div>
+    <div class="campo" id="campo-deseado" hidden><span class="lbl">Largo de cabello que quiere</span><div class="seg" data-grupo="deseado"></div></div>
     <div class="campo"><span class="lbl">¿Quién toma las fotos?</span><div class="seg" data-grupo="quien"></div></div>
     <div class="campo"><span class="lbl">¿Cómo está el pelo?</span><div class="seg" data-grupo="largo"></div></div>
     <div class="campo" id="campo-textura" style="margin:0"><span class="lbl">Textura</span><div class="seg" data-grupo="textura"></div></div>

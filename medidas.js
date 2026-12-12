@@ -31,6 +31,8 @@ export function normalizar(px, w, h) {
 
 // ---------------- Pelo seco ----------------
 export const OPC = {
+  sexo: [['hombre', 'Hombre'], ['mujer', 'Mujer']],
+  deseado: [['corto', 'Corto', 'hasta la oreja'], ['medio', 'Medio', 'mandíbula a hombros'], ['largo', 'Largo', 'bajo los hombros']],
   quien: [['barbero', 'El barbero'], ['yo', 'Yo mismo (selfie)']],
   largo: [['mojado', 'Mojado o con gorro', '', 0], ['rapado', 'Rapado', '≤1 cm', 0.4], ['corto', 'Corto', '1–3 cm', 1.2], ['medio', 'Medio', '3–7 cm', 2.5], ['largo', 'Largo', '+7 cm', 4]],
   textura: [['liso', 'Liso', 1], ['ondulado', 'Ondulado', 1.35], ['rizado', 'Rizado o afro', 1.9]],
@@ -101,7 +103,7 @@ export function medir(puntos, pelo = { largo: 'mojado', textura: 'liso' }, comp 
     forma: sh, rel: +(L / W).toFixed(2), fp: +(F / W).toFixed(2), mp: +(J / W).toFixed(2),
     T, ci: ci == null ? null : +ci.toFixed(1), fuente, craneo: cr, subtipo: sub, perfil, occ,
     pelo: { ...pelo, cm: tp, conf: tp === 0 ? 'alta' : tp <= 1.5 ? 'media' : 'baja' },
-    temp: TEMP[sh], aj: ajustes(T, perfil, occ, comp),
+    temp: TEMP[sh], aj: ajustes(T, perfil, occ, comp, pelo.sexo),
   };
 }
 
@@ -306,26 +308,53 @@ export const TEMP = {
   'Redonda': ['Fleumático', 'líneas curvas horizontales: calma y cercanía'], 'Corazón': ['Sanguíneo', 'líneas inclinadas: dinamismo'],
   'Diamante': ['Sanguíneo', 'líneas angulares: energía'], 'Triangular': ['Sanguíneo-colérico', 'base ancha: firmeza'],
 };
-function ajustes(T, perfil, occ, c) {
-  const a = [];
+function ajustes(T, perfil, occ, c, sexo) {
+  const a = [], m = sexo === 'mujer';
   if (T[0] > 36) a.push('Frente amplia: flequillo o textura hacia adelante; evitar peinar todo hacia atrás.');
   if (T[0] < 29) a.push('Frente corta: peinados hacia arriba o atrás despejan y equilibran.');
-  if (T[2] > 37) a.push('Tercio inferior largo: barba corta en el mentón y más llena a los lados.');
-  if (T[2] < 30) a.push('Tercio inferior corto: dejar largo en el mentón (candado, barba en punta).');
-  if (perfil && perfil.t === 'Convexo') a.push('Perfil convexo (mentón atrás): más largo de barba en el mentón para proyectarlo.');
-  if (perfil && perfil.t === 'Cóncavo') a.push('Perfil cóncavo (mentón adelantado): mentón corto y volumen lateral.');
-  if (occ != null && occ < 2.6) a.push('Nuca poco proyectada: más largo en coronilla y nuca; evitar rapar alto atrás.');
+  if (T[2] > 37) a.push(m ? 'Tercio inferior largo: volumen a la altura del mentón (bob, ondas) lo equilibra.' : 'Tercio inferior largo: barba corta en el mentón y más llena a los lados.');
+  if (T[2] < 30) a.push(m ? 'Tercio inferior corto: largos por debajo del mentón alargan la parte baja.' : 'Tercio inferior corto: dejar largo en el mentón (candado, barba en punta).');
+  if (perfil && perfil.t === 'Convexo') a.push(m ? 'Perfil convexo (mentón atrás): volumen en la nuca y largo bajo el mentón equilibran el perfil.' : 'Perfil convexo (mentón atrás): más largo de barba en el mentón para proyectarlo.');
+  if (perfil && perfil.t === 'Cóncavo') a.push(m ? 'Perfil cóncavo (mentón adelantado): volumen a los lados y flequillo suave.' : 'Perfil cóncavo (mentón adelantado): mentón corto y volumen lateral.');
+  if (occ != null && occ < 2.6) a.push(m ? 'Nuca poco proyectada: volumen en coronilla y nuca; evitar la nuca muy corta.' : 'Nuca poco proyectada: más largo en coronilla y nuca; evitar rapar alto atrás.');
   if (c) {
-    if (c.ojos.clase === 'separados') a.push('Ojos separados: cejas perfiladas hacia el centro y bigote bien definido al medio.');
+    if (c.ojos.clase === 'separados') a.push(m ? 'Ojos separados: cejas perfiladas hacia el centro; un flequillo cortina ayuda a centrar la mirada.' : 'Ojos separados: cejas perfiladas hacia el centro y bigote bien definido al medio.');
     if (c.ojos.clase === 'juntos') a.push('Ojos juntos: despejar el entrecejo y dar algo de ancho en las sienes.');
-    if (c.nariz.clase === 'ancha') a.push('Nariz ancha: un bigote algo más ancho que la nariz la equilibra.');
-    if (c.simetria.clase === 'marcada') a.push('Asimetría marcada: raya al lado del lado más alto y degradados ajustados a cada lado.');
+    if (c.nariz.clase === 'ancha') a.push(m ? 'Nariz ancha: capas que enmarquen el rostro y raya al lado la disimulan.' : 'Nariz ancha: un bigote algo más ancho que la nariz la equilibra.');
+    if (c.simetria.clase === 'marcada') a.push(m ? 'Asimetría marcada: raya al lado del lado más alto y capas ajustadas a cada lado.' : 'Asimetría marcada: raya al lado del lado más alto y degradados ajustados a cada lado.');
   }
   return a;
 }
 
+// ---------------- Recomendaciones para mujer ----------------
+export const FACE_MUJER = {
+  'Ovalada': { c: ['Casi todo le queda: pixie, bob, long bob, capas largas', 'Puede usar raya al medio o flequillo cortina sin compensar'], b: ['Raya al medio o al lado; los recogidos altos le favorecen'], x: ['Flequillos muy pesados que tapen la frente'] },
+  'Redonda': { c: ['Largos por debajo del mentón con capas que enmarquen el rostro', 'Volumen arriba y flequillo ladeado o cortina para alargar', 'Pixie asimétrico con largo arriba'], b: ['Raya al lado; mechones delanteros hacia abajo'], x: ['Bob redondo a la altura de la mandíbula', 'Flequillo recto y pesado', 'Volumen a los lados de las mejillas'] },
+  'Cuadrada': { c: ['Capas suaves y ondas que redondeen los ángulos', 'Long bob bajo la mandíbula, shag o wolf cut', 'Flequillo cortina o ladeado'], b: ['Raya al lado y ondas sueltas'], x: ['Bob recto terminado justo en la mandíbula', 'Largo recto sin capas con raya al medio marcada'] },
+  'Rectangular': { c: ['Dar ancho: bob a la mandíbula, ondas y volumen a los lados', 'Flequillo recto o cortina para acortar el rostro'], b: ['Ondas o rizos a la altura de las mejillas'], x: ['Largo muy liso sin capas', 'Volumen alto en la coronilla'] },
+  'Alargada': { c: ['Dar ancho: bob o bixie con cuerpo, ondas a los lados', 'Flequillo recto o cortina para acortar el rostro'], b: ['Volumen a la altura de las mejillas'], x: ['Largo muy liso sin capas', 'Peinados altos'] },
+  'Corazón': { c: ['Volumen de la mandíbula hacia abajo: bob o long bob, ondas en las puntas', 'Flequillo cortina o ladeado para reducir la frente'], b: ['Raya al lado; puntas hacia afuera'], x: ['Pixie muy corto con volumen arriba', 'Mucho volumen en la coronilla'] },
+  'Diamante': { c: ['Flequillo (recto o cortina) para ensanchar la frente', 'Volumen a la altura del mentón: long bob, shag, ondas'], b: ['Mechones que caigan sobre los pómulos'], x: ['Peinado todo hacia atrás', 'Largo liso pegado a la cara con raya al medio'] },
+  'Triangular': { c: ['Volumen arriba y en las sienes: capas, butterfly, shag', 'Largos por debajo de la mandíbula'], b: ['Volumen en la coronilla; raya al lado'], x: ['Bob terminado en la mandíbula', 'Largo recto sin capas'] },
+};
+export const SKULL_MUJER = {
+  'Dolicocéfalo': { c: ['Volumen a los lados: ondas, bob con cuerpo', 'Evitar alisar el pelo pegado a la cabeza'], x: ['Mucho volumen alto en la coronilla'] },
+  'Mesocéfalo': { c: ['Admite casi cualquier corte: manda la forma del rostro'], x: [] },
+  'Braquicéfalo': { c: ['Volumen en la coronilla y la parte superior (capas, butterfly)', 'Lados más pegados a la cabeza', 'Algo de volumen en la nuca para disimular el occipital plano'], x: ['Volumen a los lados', 'Nuca muy corta'] },
+};
+// Recomendaciones según sexo: { d, c, b, bt (título de b), x }
+export function recRostro(forma, sexo) {
+  const h = FACE[forma]; if (!h) return null;
+  if (sexo !== 'mujer') return { ...h, bt: 'Barba' };
+  return { d: h.d, ...FACE_MUJER[forma], bt: 'Peinado' };
+}
+export function recCraneo(craneo, sexo) {
+  const h = craneo && SKULL[craneo]; if (!h) return null;
+  return sexo === 'mujer' ? { d: h.d, ...SKULL_MUJER[craneo] } : h;
+}
+
 export function fichaTexto(nombre, r, notas = '') {
-  const fc = FACE[r.forma], ks = r.craneo && SKULL[r.craneo];
+  const sexo = r.pelo && r.pelo.sexo, fc = recRostro(r.forma, sexo), ks = recCraneo(r.craneo, sexo);
   return [
     `Ficha de visagismo — ${nombre}`,
     `Rostro: ${r.forma} (largo/ancho ${r.rel})`,
@@ -334,7 +363,7 @@ export function fichaTexto(nombre, r, notas = '') {
     `Tercios: ${r.T.map(x => x.toFixed(0) + '%').join(' / ')}`,
     `Temperamento: ${r.temp[0]}`,
     `Corte: ${fc.c.concat(ks ? ks.c : []).join('; ')}`,
-    `Barba: ${fc.b.join('; ')}`,
+    `${fc.bt}: ${fc.b.join('; ')}`,
     `Evitar: ${fc.x.concat(ks ? ks.x : []).join('; ')}`,
     r.aj.length ? 'Ajustes: ' + r.aj.join(' ') : '',
     notas ? 'Notas: ' + notas : '',
@@ -360,6 +389,22 @@ export const CORTES = {
   lados: { n: 'Volumen a los lados', p: 'a haircut with lots of volume and length on the sides, puffy wide sides and flat top' },
   rapadoAlto: { n: 'Rapado alto + volumen abajo', p: 'sides shaved high to the skin with longer heavier hair low at the back and nape, flat top' },
   slick: { n: 'Peinado hacia atrás', p: 'medium length hair slicked straight back with a wet look, tapered sides' },
+  // Mujer (g) con largo (l)
+  m_pixie: { g: 'mujer', l: 'corto', n: 'Pixie clásico', p: "a woman's classic pixie cut: very short back and sides, slightly longer soft textured top" },
+  m_pixieLargo: { g: 'mujer', l: 'corto', n: 'Pixie con flequillo largo', p: "a woman's long pixie cut with short back and sides and a long side-swept fringe" },
+  m_bixie: { g: 'mujer', l: 'corto', n: 'Bixie (bob muy corto)', p: "a woman's bixie cut, between a pixie and a bob, ear length with soft textured layers" },
+  m_garcon: { g: 'mujer', l: 'corto', n: 'Garçon texturizado', p: "a woman's short garçon haircut, cropped and textured, swept back on top" },
+  m_bob: { g: 'mujer', l: 'medio', n: 'Bob a la mandíbula', p: "a woman's classic chin-length bob with blunt ends" },
+  m_bobFleco: { g: 'mujer', l: 'medio', n: 'Bob con flequillo recto', p: "a woman's chin-length bob with a straight full fringe (bangs)" },
+  m_lob: { g: 'mujer', l: 'medio', n: 'Long bob (lob)', p: "a woman's long bob (lob), collarbone length, with soft movement" },
+  m_shag: { g: 'mujer', l: 'medio', n: 'Shag con capas', p: "a woman's modern shag haircut, shoulder length, choppy layers and curtain bangs" },
+  m_wolf: { g: 'mujer', l: 'medio', n: 'Wolf cut', p: "a woman's wolf cut: shaggy layered top with volume and wispy longer ends at shoulder length" },
+  m_capas: { g: 'mujer', l: 'largo', n: 'Capas largas', p: "a woman's long layered hair past the shoulders with face-framing layers" },
+  m_butterfly: { g: 'mujer', l: 'largo', n: 'Butterfly cut', p: "a woman's long butterfly haircut with voluminous face-framing layers and a bouncy blowout" },
+  m_cortina: { g: 'mujer', l: 'largo', n: 'Largo con flequillo cortina', p: "a woman's long hair with curtain bangs parted in the middle" },
+  m_recto: { g: 'mujer', l: 'largo', n: 'Largo recto sin capas', p: "a woman's very long straight hair with blunt ends, no layers, sleek middle part" },
+  m_ondas: { g: 'mujer', l: 'largo', n: 'Ondas largas con capas', p: "a woman's long layered hair with soft beach waves" },
+  m_largoFleco: { g: 'mujer', l: 'largo', n: 'Largo con flequillo recto', p: "a woman's long straight hair with a full straight fringe (bangs)" },
 };
 
 const POR_FORMA = {
@@ -377,11 +422,32 @@ const POR_CRANEO = {
   'Dolicocéfalo': { si: ['taper', 'medio'], no: ['fadeAlto', 'pompadour'] },
 };
 
-// Devuelve { si: [ids], no: [ids], otros: [ids] } sin repetidos; lo "no" manda sobre lo "sí"
-export function sugerenciasCorte(r) {
-  const f = POR_FORMA[r.forma] || { si: [], no: [] }, c = POR_CRANEO[r.craneo] || { si: [], no: [] };
-  const no = [...new Set([...f.no, ...c.no])];
-  const si = [...new Set([...f.si, ...c.si])].filter(x => !no.includes(x));
-  const otros = Object.keys(CORTES).filter(x => !si.includes(x) && !no.includes(x));
+const m = a => a.map(x => 'm_' + x);
+const POR_FORMA_MUJER = {
+  'Ovalada': { si: m(['pixie', 'garcon', 'bob', 'lob', 'shag', 'capas', 'cortina', 'butterfly']), no: m(['largoFleco']) },
+  'Redonda': { si: m(['pixieLargo', 'lob', 'shag', 'capas', 'butterfly', 'cortina']), no: m(['bixie', 'bob', 'bobFleco', 'largoFleco']) },
+  'Cuadrada': { si: m(['pixieLargo', 'shag', 'lob', 'wolf', 'ondas', 'capas', 'cortina']), no: m(['bixie', 'bob', 'bobFleco', 'recto']) },
+  'Rectangular': { si: m(['bixie', 'pixieLargo', 'bob', 'bobFleco', 'shag', 'largoFleco', 'ondas', 'cortina']), no: m(['recto', 'garcon']) },
+  'Alargada': { si: m(['bixie', 'pixieLargo', 'bob', 'bobFleco', 'wolf', 'largoFleco', 'ondas', 'cortina']), no: m(['recto', 'garcon']) },
+  'Corazón': { si: m(['pixieLargo', 'bob', 'lob', 'cortina', 'ondas']), no: m(['pixie', 'garcon']) },
+  'Diamante': { si: m(['pixieLargo', 'bobFleco', 'lob', 'shag', 'cortina', 'largoFleco', 'ondas']), no: m(['recto', 'garcon']) },
+  'Triangular': { si: m(['pixie', 'pixieLargo', 'shag', 'wolf', 'lob', 'butterfly', 'capas']), no: m(['bob', 'bobFleco', 'recto']) },
+};
+const POR_CRANEO_MUJER = {
+  'Braquicéfalo': { si: m(['butterfly', 'shag']), no: [] },
+  'Dolicocéfalo': { si: m(['ondas', 'bob']), no: [] },
+};
+
+// Devuelve { si: [ids], no: [ids], otros: [ids] } sin repetidos; lo "no" manda sobre lo "sí".
+// Mujer: se filtra por el largo que quiere (si no hay "no" de ese largo, se muestran los de todos los largos).
+export function sugerenciasCorte(r, { sexo = 'hombre', largo = null } = {}) {
+  const mujer = sexo === 'mujer', vacio = { si: [], no: [] };
+  const f = (mujer ? POR_FORMA_MUJER : POR_FORMA)[r.forma] || vacio, c = (mujer ? POR_CRANEO_MUJER : POR_CRANEO)[r.craneo] || vacio;
+  const delSexo = x => (CORTES[x].g || 'hombre') === (mujer ? 'mujer' : 'hombre');
+  const delLargo = x => !mujer || !largo || CORTES[x].l === largo;
+  const noTodos = [...new Set([...f.no, ...c.no])];
+  const si = [...new Set([...f.si, ...c.si])].filter(x => !noTodos.includes(x) && delLargo(x));
+  const noLargo = noTodos.filter(delLargo), no = noLargo.length ? noLargo : noTodos;
+  const otros = Object.keys(CORTES).filter(x => delSexo(x) && delLargo(x) && !si.includes(x) && !no.includes(x));
   return { si, no, otros };
 }

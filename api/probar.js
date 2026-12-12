@@ -7,12 +7,12 @@ const MODELO = process.env.CF_IMAGE_MODEL || '@cf/black-forest-labs/flux-2-klein
 
 function prompt(corte) {
   return [
-    'Edit image 0, a photo of a real barbershop client. Change ONLY the hair on top and sides of the head to this haircut:',
+    'Edit image 0, a photo of a real hair salon or barbershop client. Change ONLY the hair to this haircut:',
     corte + '.',
     'The face must stay exactly identical to the original: same eyes, eyebrows, nose, mouth, lips, cheeks, jaw, chin, skin, expression and identity.',
     'Do NOT add a beard, mustache, stubble or any facial hair; if the face is clean-shaven keep it clean-shaven, and never change existing facial hair.',
     "Keep the same ears, clothing, background, lighting, framing and camera angle. Keep the client's natural hair color.",
-    'Realistic hairline, professional barbershop finish, photorealistic, no text.',
+    'Realistic hairline, professional salon finish, photorealistic, no text.',
   ].join(' ');
 }
 
