@@ -138,7 +138,7 @@ $('#t-nuevo').addEventListener('click', () => {
 
 // ===================== Pantalla de nuevo análisis =====================
 function pintarPelo() {
-  document.querySelectorAll('.seg').forEach(g => {
+  document.querySelectorAll('#p-nuevo .seg[data-grupo]').forEach(g => {
     const k = g.dataset.grupo;
     g.innerHTML = OPC[k].map(o => `<button type="button" data-op="${k}|${o[0]}" aria-pressed="${cur.pelo[k] === o[0]}">${o[1]}${k === 'largo' && o[2] ? `<small>${o[2]}</small>` : ''}</button>`).join('');
   });
