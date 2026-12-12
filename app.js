@@ -98,6 +98,17 @@ async function detectar(v, src) {
   return puntos && { puntos, avisos: ['Revisa que los 4 puntos toquen el borde de la cabeza.'] };
 }
 
+// ===================== Errores visibles (para diagnosticar en el celular) =====================
+function mostrarError(err) {
+  const msg = (err && (err.message || err.reason && err.reason.message || err.reason)) || String(err);
+  console.error(err);
+  let t = document.getElementById('toast-error');
+  if (!t) { t = document.createElement('div'); t.id = 'toast-error'; t.setAttribute('role', 'alert'); document.body.appendChild(t); t.addEventListener('click', () => { t.hidden = true; }); }
+  t.textContent = 'Error: ' + msg + ' (toca para cerrar)'; t.hidden = false;
+}
+addEventListener('error', e => mostrarError(e.error || e.message));
+addEventListener('unhandledrejection', e => mostrarError(e.reason));
+
 // ===================== Estado =====================
 let registros = [];
 async function recargar() { registros = (await BD.todos()).filter(r => !r.borrado); }
@@ -218,6 +229,7 @@ function nuevaVisita(nombre, tel) {
 document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'b-nueva-visita') { nuevaVisita(b.dataset.nombre, b.dataset.tel); return; }
+  if (b.dataset.visita) { abrir(b.dataset.visita).catch(mostrarError); return; }
   if (b.dataset.op) { const [k, val] = b.dataset.op.split('|'); cur.pelo[k] = val; pintarPelo(); return; }
   if (b.dataset.ed) { const v = b.dataset.ed; editando[v] = !editando[v]; refrescar(v); }
   if (b.dataset.quitar) { const v = b.dataset.quitar; ['src', 'fotos', 'puntos'].forEach(k => delete cur[k][v]); if (v === 'frontal') cur.comp = null; editando[v] = false; $('#ms-' + v).textContent = ''; refrescar(v); estadoNuevo(); }
@@ -481,7 +493,6 @@ function abrirCliente(k) {
   $('#b-volver-hist').addEventListener('click', () => { pintarLista(); ir('historial'); });
   $('#b-nueva-visita').dataset.nombre = c.nombre;
   $('#b-nueva-visita').dataset.tel = c.telefono || '';
-  $('#p-cliente').querySelectorAll('[data-visita]').forEach(b => b.addEventListener('click', () => abrir(b.dataset.visita)));
   ir('cliente');
 }
 $('#buscar').addEventListener('input', pintarLista);
