@@ -661,18 +661,19 @@ async function iniciarNube() {
 // ===================== Probador de cortes con IA =====================
 const pruebas = {};   // id de corte -> Blob generado en esta sesión
 function aBase64(blob) { return new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); }); }
+// El modelo gratuito acepta fotos de menos de 512 px por lado
 async function fotoParaIA() {
-  const s = cur.src.frontal, k = Math.min(1, 1024 / Math.max(s.width, s.height)), c = document.createElement('canvas');
+  const s = cur.src.frontal, k = Math.min(1, 496 / Math.max(s.width, s.height)), c = document.createElement('canvas');
   c.width = Math.round(s.width * k); c.height = Math.round(s.height * k);
   c.getContext('2d').drawImage(s, 0, 0, c.width, c.height);
-  return aBase64(await new Promise(ok => c.toBlob(ok, 'image/jpeg', .9)));
+  return { imagen: await aBase64(await new Promise(ok => c.toBlob(ok, 'image/jpeg', .92))), ancho: s.width, alto: s.height };
 }
 function mostrarProbador() {
   const r = cur.res, sug = sugerenciasCorte(r);
   const chip = (id, tipo) => `<button type="button" class="corte ${tipo}" data-corte="${id}">${tipo === 'si' ? '✓ ' : tipo === 'no' ? '✕ ' : ''}${esc(CORTES[id].n)}${pruebas[id] || cur.fotos['prueba-' + id] ? ' •' : ''}</button>`;
   $('#p-probador').innerHTML = `
     <h2 class="titulo">Probar cortes</h2>
-    <p class="ayuda">${esc($('#nombre').value.trim())} · rostro ${esc(r.forma.toLowerCase())}${r.craneo ? ' · ' + esc(r.craneo.toLowerCase()) : ''}. Elige un corte y la IA lo dibuja sobre su foto frontal.</p>
+    <p class="ayuda">${esc($('#nombre').value.trim())} · rostro ${esc(r.forma.toLowerCase())}${r.craneo ? ' · ' + esc(r.craneo.toLowerCase()) : ''}. Elige un corte y la IA lo dibuja sobre su foto frontal. Gratis, con un cupo de pruebas por día.</p>
     <div class="comparar" id="comparar">
       <img id="img-antes" alt="Foto original">
       <div class="despues" id="despues" hidden><img id="img-despues" alt="Con el corte nuevo"></div>
@@ -712,8 +713,9 @@ function mostrarProbador() {
     $('#cargando').hidden = false; $('#txt-cargando').textContent = `Probando ${nombre}…`;
     document.querySelectorAll('.corte, #f-otro button').forEach(b => { b.disabled = true; });
     try {
-      const j = await Nube.api('/api/probar', { imagen: await fotoParaIA(), corte: descripcion });
-      const blob = await (await fetch(`data:${j.tipo};base64,${j.imagen}`)).blob();
+      const j = await Nube.api('/api/probar', { ...(await fotoParaIA()), corte: descripcion });
+      const tipo = j.imagen.startsWith('iVBOR') ? 'image/png' : 'image/jpeg';
+      const blob = await (await fetch(`data:${tipo};base64,${j.imagen}`)).blob();
       pruebas[id] = blob; mostrar(id, blob);
       const b = document.querySelector(`[data-corte="${id}"]`); if (b && !b.textContent.endsWith('•')) b.textContent += ' •';
     } catch (err) { $('#msg-probador').textContent = err.message; }

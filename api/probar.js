@@ -1,15 +1,16 @@
-// Probador de cortes: edita la foto del cliente con un modelo de imagen de Gemini.
-// La clave de Gemini vive solo en el servidor (variable GEMINI_API_KEY en Vercel).
+// Probador de cortes: edita la foto del cliente con FLUX.2 [klein] en Cloudflare Workers AI.
+// Gratis: el plan Free de Cloudflare da 10.000 neuronas al día y al agotarse se corta (no cobra).
+// Las claves viven solo en el servidor: CF_ACCOUNT_ID y CF_API_TOKEN (variables de Vercel).
 const { responder, miembro, leerJSON } = require('./_comun');
 
-const MODELO = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
+const MODELO = process.env.CF_IMAGE_MODEL || '@cf/black-forest-labs/flux-2-klein-4b';
 
 function prompt(corte) {
   return [
-    'Edit this photo of a real barbershop client. Change ONLY the hairstyle on the head to:',
+    'Edit image 0, a photo of a real barbershop client. Change ONLY the hairstyle to:',
     corte + '.',
-    'Keep the exact same person: same face, identity, facial features, skin tone, expression, eyes, ears, facial hair, clothing, background, lighting, framing and camera angle.',
-    "Keep the client's natural hair color and texture. Realistic hairline and scalp, professional barbershop finish, photorealistic, no text, no watermark, no added accessories.",
+    'Keep the exact same person: same face, identity, facial features, skin tone, expression, eyes, ears, beard, clothing, background, lighting, framing and camera angle.',
+    "Keep the client's natural hair color. Realistic hairline, professional barbershop finish, photorealistic, no text.",
   ].join(' ');
 }
 
@@ -17,34 +18,36 @@ module.exports = async (req, res) => {
   if (req.method !== 'POST') return responder(res, 405, { error: 'Usa POST' });
   try {
     await miembro(req, ['super', 'admin', 'barbero']);
-    if (!process.env.GEMINI_API_KEY) return responder(res, 500, { error: 'Falta configurar la clave de Gemini en el servidor.' });
+    const cuenta = process.env.CF_ACCOUNT_ID, token = process.env.CF_API_TOKEN;
+    if (!cuenta || !token) return responder(res, 500, { error: 'Falta conectar el servicio gratuito de IA (Cloudflare) en el servidor.' });
     const b = await leerJSON(req);
     const imagen = String(b.imagen || '').replace(/^data:image\/\w+;base64,/, '');
     const corte = String(b.corte || '').trim().slice(0, 600);
-    if (!imagen || imagen.length > 6_000_000) return responder(res, 400, { error: 'Foto inválida o muy grande.' });
+    if (!imagen || imagen.length > 2_000_000) return responder(res, 400, { error: 'Foto inválida o muy grande.' });
     if (!corte) return responder(res, 400, { error: 'Falta el corte.' });
+    // Tamaño de salida: misma proporción que la foto, múltiplos de 16, lado mayor 1024
+    const pw = Math.max(64, Number(b.ancho) || 768), ph = Math.max(64, Number(b.alto) || 1024);
+    const k = 1024 / Math.max(pw, ph), w = Math.round(pw * k / 16) * 16, h = Math.round(ph * k / 16) * 16;
 
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODELO)}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt(corte) }, { inline_data: { mime_type: 'image/jpeg', data: imagen } }] }],
-        generationConfig: { responseModalities: ['IMAGE'] },
-      }),
+    const form = new FormData();
+    form.append('prompt', prompt(corte));
+    form.append('input_image_0', new Blob([Buffer.from(imagen, 'base64')], { type: 'image/jpeg' }), 'cliente.jpg');
+    form.append('width', String(w));
+    form.append('height', String(h));
+    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cuenta)}/ai/run/${MODELO}`, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: form,
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      const msg = (j.error && j.error.message) || ('HTTP ' + r.status);
+    if (!r.ok || j.success === false) {
+      const msg = (j.errors && j.errors[0] && j.errors[0].message) || ('HTTP ' + r.status);
+      if (r.status === 429 || /neuron|limit|quota|capacity/i.test(msg)) {
+        return responder(res, 429, { error: 'Se acabaron las pruebas gratis de hoy. Vuelven a estar disponibles mañana.' });
+      }
       return responder(res, 502, { error: 'El servicio de IA respondió: ' + msg });
     }
-    const partes = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
-    const img = partes.find(p => p.inlineData || p.inline_data);
-    if (!img) {
-      const razon = (j.candidates && j.candidates[0] && j.candidates[0].finishReason) || (j.promptFeedback && j.promptFeedback.blockReason) || 'sin imagen';
-      return responder(res, 422, { error: 'La IA no devolvió imagen (' + razon + '). Prueba con otra foto frontal más clara.' });
-    }
-    const d = img.inlineData || img.inline_data;
-    return responder(res, 200, { imagen: d.data, tipo: d.mimeType || d.mime_type || 'image/png', modelo: MODELO });
+    const img = j.result && (j.result.image || (j.result.images && j.result.images[0]));
+    if (!img) return responder(res, 422, { error: 'La IA no devolvió imagen. Prueba con otra foto frontal más clara.' });
+    return responder(res, 200, { imagen: img, tipo: 'image/jpeg', modelo: MODELO });
   } catch (e) {
     return responder(res, e.status || 500, { error: e.message || 'Error' });
   }

@@ -47,8 +47,10 @@ SQL: `supabase.sql` y luego `supabase_equipo.sql`.
 ## Probador de cortes con IA
 
 En la ficha, **Probar cortes con IA** genera la foto frontal del cliente con cortes recomendados, no
-recomendados u otros descritos a mano, con comparador antes/después. Usa Gemini desde la función
-`api/probar.js`; la clave vive solo en Vercel.
+recomendados u otros descritos a mano, con comparador antes/después. Usa FLUX.2 [klein] en Cloudflare
+Workers AI desde la función `api/probar.js`: el plan Free de Cloudflare da 10.000 neuronas diarias y,
+al agotarse, se corta hasta el día siguiente sin cobrar. Las claves viven solo en Vercel.
 
-Variables de entorno en Vercel: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY` y,
-opcional, `GEMINI_IMAGE_MODEL` (por defecto `gemini-2.5-flash-image`).
+Variables de entorno en Vercel: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CF_ACCOUNT_ID`,
+`CF_API_TOKEN` (permiso Workers AI) y, opcional, `CF_IMAGE_MODEL`
+(por defecto `@cf/black-forest-labs/flux-2-klein-4b`; `flux-2-klein-9b` da más calidad con menos pruebas al día).
