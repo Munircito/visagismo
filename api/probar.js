@@ -18,7 +18,8 @@ module.exports = async (req, res) => {
   if (req.method !== 'POST') return responder(res, 405, { error: 'Usa POST' });
   try {
     await miembro(req, ['super', 'admin', 'barbero']);
-    const cuenta = process.env.CF_ACCOUNT_ID, token = process.env.CF_API_TOKEN;
+    // El Account ID de Cloudflare no es secreto (aparece en las URLs del panel); el token sí, y vive solo en Vercel
+    const cuenta = process.env.CF_ACCOUNT_ID || '67b7d31afa75222853e5eae13c95256c', token = process.env.CF_API_TOKEN;
     if (!cuenta || !token) return responder(res, 500, { error: 'Falta conectar el servicio gratuito de IA (Cloudflare) en el servidor.' });
     const b = await leerJSON(req);
     const imagen = String(b.imagen || '').replace(/^data:image\/\w+;base64,/, '');
