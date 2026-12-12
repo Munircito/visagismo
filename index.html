@@ -166,6 +166,11 @@ body.cam-abierta{overflow:hidden}
 .acciones-m{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.acciones-m button{min-height:38px;font-size:13px;padding:0 12px;border-radius:12px}
 .f-clave-m{display:flex;gap:8px;margin-top:8px}.f-clave-m input{min-height:42px}.f-clave-m button{min-height:42px}
 .msg.err{color:var(--red2)}
+.volver{min-height:40px;padding:0 14px;border-radius:99px;font-size:14px;margin-bottom:10px;background:rgba(255,255,255,.06)}
+.perfil-cab{display:flex;gap:16px;align-items:center}
+.perfil-foto{width:96px;height:96px;border-radius:24px;object-fit:cover;flex:none;background:var(--line);box-shadow:0 0 0 2px rgba(225,29,46,.5),0 0 0 5px rgba(47,111,237,.25)}
+.perfil-cab .titulo{font-size:clamp(24px,6.5vw,32px)}
+.acciones .btn{min-height:48px}
 </style>
 </head>
 <body>
@@ -203,6 +208,7 @@ body.cam-abierta{overflow:hidden}
   <div class="fijo"><span id="estado">Falta la foto frontal</span><button class="pri" id="btn-ver" disabled>Ver resultado</button></div>
 </section>
 
+<section class="pant" id="p-cliente" hidden></section>
 <section class="pant" id="p-ficha" hidden></section>
 <section class="pant" id="p-probador" hidden></section>
 <section class="pant" id="p-cuenta" hidden><h2 class="titulo">Cuenta</h2><div id="cuenta"></div></section>

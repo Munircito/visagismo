@@ -109,11 +109,11 @@ function nuevo(quien = 'barbero') {
 
 // ===================== Navegación =====================
 function ir(p) {
-  ['historial', 'nuevo', 'ficha', 'probador', 'cuenta'].forEach(x => { $('#p-' + x).hidden = x !== p; });
+  ['historial', 'nuevo', 'ficha', 'probador', 'cuenta', 'cliente'].forEach(x => { $('#p-' + x).hidden = x !== p; });
   $('#t-cuenta').classList.toggle('on', p === 'cuenta');
   $('#t-historial').classList.toggle('on', p === 'historial');
   $('#t-nuevo').classList.toggle('on', p === 'nuevo');
-  $('#sub').textContent = { historial: 'Historial', nuevo: 'Fotos y puntos', ficha: 'Ficha', probador: 'Probador', cuenta: 'Cuenta' }[p];
+  $('#sub').textContent = { historial: 'Historial', nuevo: 'Fotos y puntos', ficha: 'Ficha', probador: 'Probador', cuenta: 'Cuenta', cliente: 'Cliente' }[p];
   window.scrollTo(0, 0);
   if (p === 'nuevo') Object.keys(VISTAS).forEach(dibujar);
 }
@@ -300,7 +300,8 @@ function mostrarFicha() {
   const r = medir(cur.puntos, cur.pelo, cur.comp); cur.res = r;
   const fc = FACE[r.forma], ks = r.craneo && SKULL[r.craneo], li = a => a.map(x => `<li>${esc(x)}</li>`).join('');
   const nombre = $('#nombre').value.trim(), fecha = cur.fecha ? new Date(cur.fecha) : new Date(), c = cur.comp;
-  $('#p-ficha').innerHTML = `<h2 class="titulo">${esc(nombre)}</h2>
+  const kCli = claveCliente(nombre), tienePerfil = registros.some(x => claveCliente(x.cliente) === kCli);
+  $('#p-ficha').innerHTML = `${tienePerfil ? `<button type="button" class="volver" id="b-perfil">← Perfil de ${esc(nombre)}</button>` : ''}<h2 class="titulo">${esc(nombre)}</h2>
   <p class="ayuda" style="margin:0">${fecha.toLocaleDateString('es-CL', { day: '2-digit', month: 'short', year: 'numeric' })}${$('#tel').value ? ' · ' + esc($('#tel').value) : ''}</p>
   <div class="fotos">${Object.keys(VISTAS).map(v => urlFoto(v) ? `<img src="${urlFoto(v)}" alt="Foto ${VISTAS[v].t}">` : '').join('')}</div>
   <div class="kpis">
@@ -340,6 +341,7 @@ function mostrarFicha() {
   ${cur.id && puedeBorrar() ? `<button id="btn-borrar" style="width:100%;color:var(--red)">Borrar este análisis</button>` : ''}`;
   $('#notas').addEventListener('input', e => { cur.notas = e.target.value; });
   $('#btn-editar').addEventListener('click', () => ir('nuevo'));
+  if ($('#b-perfil')) $('#b-perfil').addEventListener('click', () => abrirCliente(kCli));
   $('#btn-guardar').addEventListener('click', () => guardar());
   $('#btn-probar').addEventListener('click', () => { if (!cur.src.frontal) return; mostrarProbador(); });
   $('#btn-compartir').addEventListener('click', async e => {
@@ -386,17 +388,90 @@ function mini(r) {
   if (!miniaturas.has(r.id) || miniaturas.get(r.id).b !== b) miniaturas.set(r.id, { b, u: URL.createObjectURL(b) });
   return miniaturas.get(r.id).u;
 }
+// Un cliente = todas sus visitas (mismo nombre, sin importar mayúsculas ni espacios)
+const claveCliente = n => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ');
+function clientes() {
+  const m = new Map();
+  for (const r of registros) {
+    const k = claveCliente(r.cliente); if (!k) continue;
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(r);
+  }
+  return [...m.entries()].map(([k, vs]) => {
+    vs.sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+    // Nombre mejor escrito (con más mayúsculas) entre todas las visitas
+    const nombre = vs.map(v => String(v.cliente || '').trim()).sort((a, b) => (b.match(/\p{Lu}/gu) || []).length - (a.match(/\p{Lu}/gu) || []).length)[0];
+    return { k, nombre, visitas: vs, ultima: vs[0], telefono: (vs.find(v => v.telefono) || {}).telefono || '' };
+  }).sort((a, b) => (b.ultima.fecha || '').localeCompare(a.ultima.fecha || ''));
+}
+const fechaCorta = f => new Date(f).toLocaleDateString('es-CL', { day: '2-digit', month: 'short' });
 function pintarLista() {
   const q = $('#buscar').value.trim().toLowerCase();
-  const rs = registros.slice().sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''))
-    .filter(r => !q || (r.cliente || '').toLowerCase().includes(q) || (r.telefono || '').includes(q));
-  $('#clientes-dl').innerHTML = [...new Set(registros.map(r => r.cliente))].map(n => `<option value="${esc(n)}">`).join('');
-  if (!rs.length) { $('#lista').innerHTML = `<div class="vacio">${q ? 'Ningún cliente coincide con la búsqueda.' : 'Aún no hay análisis guardados.<br>Toca <b>Nuevo</b> para el primero.'}</div>`; return; }
-  $('#lista').innerHTML = rs.map(r => `<button type="button" class="item" data-abrir="${esc(r.id)}">
+  const cs = clientes().filter(c => !q || c.k.includes(q) || (c.telefono || '').includes(q));
+  $('#clientes-dl').innerHTML = clientes().map(c => `<option value="${esc(c.nombre)}">`).join('');
+  if (!cs.length) { $('#lista').innerHTML = `<div class="vacio">${q ? 'Ningún cliente coincide con la búsqueda.' : 'Aún no hay análisis guardados.<br>Toca <b>Nuevo</b> para el primero.'}</div>`; return; }
+  $('#lista').innerHTML = cs.map(c => { const r = c.ultima; return `<button type="button" class="item" data-cliente="${esc(c.k)}">
     ${mini(r) ? `<img src="${mini(r)}" alt="">` : '<span class="ph"></span>'}
-    <span><b>${esc(r.cliente)}</b><small>${esc(r.resultado?.forma || '')}${r.resultado?.craneo ? ' · ' + esc(r.resultado.craneo) : ''}</small></span>
-    <time>${esc(new Date(r.fecha).toLocaleDateString('es-CL', { day: '2-digit', month: 'short' }))}</time></button>`).join('');
-  $('#lista').querySelectorAll('[data-abrir]').forEach(b => b.addEventListener('click', () => abrir(b.dataset.abrir)));
+    <span><b>${esc(c.nombre)}</b><small>${esc(r.resultado?.forma || '')}${r.resultado?.craneo ? ' · ' + esc(r.resultado.craneo) : ''} · ${c.visitas.length} ${c.visitas.length === 1 ? 'visita' : 'visitas'}</small></span>
+    <time>${esc(fechaCorta(r.fecha))}</time></button>`; }).join('');
+  $('#lista').querySelectorAll('[data-cliente]').forEach(b => b.addEventListener('click', () => abrirCliente(b.dataset.cliente)));
+}
+
+// ===================== Perfil del cliente =====================
+const urlsPerfil = [];
+function urlBlob(b) { const u = URL.createObjectURL(b); urlsPerfil.push(u); return u; }
+function whatsapp(tel) {
+  let d = String(tel || '').replace(/\D/g, '');
+  if (!d) return null;
+  if (d.length === 9 && d.startsWith('9')) d = '56' + d;   // celular chileno sin código de país
+  return 'https://wa.me/' + d;
+}
+let clienteAbierto = null;
+function abrirCliente(k) {
+  const c = clientes().find(x => x.k === k); if (!c) { ir('historial'); return; }
+  clienteAbierto = k;
+  while (urlsPerfil.length) URL.revokeObjectURL(urlsPerfil.pop());
+  const r = c.ultima, res = r.resultado || {}, wa = whatsapp(c.telefono);
+  const foto = r.fotos && r.fotos.frontal;
+  const pruebasTodas = c.visitas.flatMap(v => Object.entries(v.fotos || {}).filter(([kk]) => kk.startsWith('prueba-')).map(([kk, b]) => ({ id: kk.slice(7), b, v })));
+  const primera = c.visitas[c.visitas.length - 1];
+  $('#p-cliente').innerHTML = `
+    <button type="button" class="volver" id="b-volver-hist">← Clientes</button>
+    <div class="perfil-cab card">
+      ${foto ? `<img class="perfil-foto" src="${urlBlob(foto)}" alt="Foto de ${esc(c.nombre)}">` : '<span class="perfil-foto ph"></span>'}
+      <div><h2 class="titulo" style="margin:0 0 4px">${esc(c.nombre)}</h2>
+        <p class="ayuda" style="margin:0">${c.visitas.length} ${c.visitas.length === 1 ? 'visita' : 'visitas'} · cliente desde ${esc(fechaCorta(primera.fecha))}</p>
+        ${c.telefono ? `<p class="ayuda" style="margin:4px 0 0">${esc(c.telefono)}</p>` : ''}</div>
+    </div>
+    <div class="acciones">
+      <button class="pri ancho" id="b-nueva-visita">Nuevo análisis para ${esc(c.nombre.split(' ')[0])}</button>
+      ${wa ? `<a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+      ${c.telefono ? `<a class="btn" href="tel:${esc(c.telefono.replace(/[^\d+]/g, ''))}">Llamar</a>` : ''}
+    </div>
+    ${res.forma ? `<h3 class="grupo">Último análisis · ${esc(fechaCorta(r.fecha))}</h3>
+    <div class="kpis" style="margin-top:0">
+      <div class="kpi"><small>Rostro</small><strong>${esc(res.forma)}</strong></div>
+      <div class="kpi"><small>Cráneo</small><strong>${esc(res.craneo || 'Sin datos')}</strong>${res.ci ? `<span>IC ${esc(res.ci)}</span>` : ''}</div>
+      <div class="kpi"><small>Perfil</small><strong>${esc(res.perfil ? res.perfil.t : 'Sin datos')}</strong></div>
+      <div class="kpi"><small>Temperamento</small><strong>${esc(res.temp ? res.temp[0] : '—')}</strong></div>
+    </div>
+    ${FACE[res.forma] ? `<div class="card rec"><h3>Cortes que le quedan</h3><ul>${FACE[res.forma].c.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+      <b class="no">Evitar</b><ul>${FACE[res.forma].x.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}` : ''}
+    ${pruebasTodas.length ? `<h3 class="grupo">Cortes probados</h3><div class="fotos">${pruebasTodas.map(p => `<figure class="fig-prueba"><img src="${urlBlob(p.b)}" alt=""><figcaption>${esc((CORTES[p.id] || { n: p.id.replace(/^otro-/, '').replace(/-/g, ' ') }).n)}</figcaption></figure>`).join('')}</div>` : ''}
+    <h3 class="grupo">Visitas</h3>
+    ${c.visitas.map(v => `<button type="button" class="item" data-visita="${esc(v.id)}">
+      ${v.fotos && v.fotos.frontal ? `<img src="${urlBlob(v.fotos.frontal)}" alt="">` : '<span class="ph"></span>'}
+      <span><b>${esc(new Date(v.fecha).toLocaleDateString('es-CL', { day: '2-digit', month: 'long', year: 'numeric' }))}</b>
+      <small>${esc(v.resultado?.forma || '')}${v.resultado?.craneo ? ' · ' + esc(v.resultado.craneo) : ''}${v.notas ? ' · ' + esc(v.notas.slice(0, 60)) : ''}</small></span>
+      <time>Ver ficha</time></button>`).join('')}`;
+  $('#b-volver-hist').addEventListener('click', () => { pintarLista(); ir('historial'); });
+  $('#b-nueva-visita').addEventListener('click', () => {
+    const quien = cur.pelo.quien; cur = nuevo(quien);
+    $('#nombre').value = c.nombre; $('#tel').value = c.telefono || '';
+    pintarPasos(); ir('nuevo');
+  });
+  $('#p-cliente').querySelectorAll('[data-visita]').forEach(b => b.addEventListener('click', () => abrir(b.dataset.visita)));
+  ir('cliente');
 }
 $('#buscar').addEventListener('input', pintarLista);
 async function abrir(id) {
