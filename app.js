@@ -1,7 +1,7 @@
 // Estudio Dueik — interfaz, cámara en vivo, MediaPipe en el celular y almacenamiento local.
 import {
   VISTAS, OPC, CLASE, plantilla, grosorPelo, medir, fichaTexto, FACE, SKULL,
-  frontalDesde, perfilDesde, cenitalDesde, mascara, region, sentidoPerfil, plantillaPerfil, CORTES, sugerenciasCorte, recRostro, recCraneo,
+  frontalDesde, perfilDesde, cenitalDesde, mascara, region, sentidoPerfil, plantillaPerfil, coberturaPelo, densidadDe, CORTES, sugerenciasCorte, recRostro, recCraneo,
 } from './medidas.js';
 import * as Nube from './sync.js';
 
@@ -114,7 +114,9 @@ async function detectar(v, src) {
     const lm = r.faceLandmarks[0].map(p => [p.x * w, p.y * h]);
     let clases = null;
     try { clases = clasesDe(mp, cv); } catch (e) { console.warn(e); }
-    return frontalDesde(lm, clases, w, h);
+    const res = frontalDesde(lm, clases, w, h);
+    if (res && clases) res.cobertura = coberturaPelo(clases, w, h, { lm });
+    return res;
   }
   const clases = clasesDe(mp, cv);
   const cab = mascara(clases, w, h, [CLASE.PELO, CLASE.PIEL_CARA]);
@@ -156,7 +158,7 @@ async function detectar(v, src) {
   const reg = region(cab, w, h, w / 2, h / 2);
   if (reg.reduce((a, b) => a + b, 0) < .03 * w * h) return null;
   const puntos = cenitalDesde(reg, w, h);
-  return puntos && { puntos, avisos: ['Revisa que los 4 puntos toquen el borde de la cabeza.'] };
+  return puntos && { puntos, avisos: ['Revisa que los 4 puntos toquen el borde de la cabeza.'], cobertura: coberturaPelo(clases, w, h, { cabeza: reg }) };
 }
 
 // ===================== Errores visibles (para diagnosticar en el celular) =====================
@@ -179,7 +181,7 @@ async function recargar() {
 let cur = nuevo();
 const editando = {}, sel = {};
 function nuevo(quien = 'barbero') {
-  return { id: null, fecha: null, notas: '', fotos: {}, src: {}, puntos: {}, comp: null, avisos: {}, pelo: { quien, sexo: 'hombre', deseado: 'medio', largo: 'mojado', textura: 'liso' } };
+  return { id: null, fecha: null, notas: '', fotos: {}, src: {}, puntos: {}, comp: null, avisos: {}, pelo: { quien, sexo: 'hombre', deseado: 'medio', densidad: 'normal', largo: 'mojado', textura: 'liso' } };
 }
 
 // ===================== Navegación =====================
@@ -269,6 +271,14 @@ async function ponerFoto(v, fuente) {
     cur.puntos[v] = { ...r.puntos, w: c.width, h: c.height };
     if (v === 'frontal') cur.comp = r.comp;
     if (r.manual) editando[v] = true;
+    if (r.cobertura != null) {
+      cur.pelo.cob = { ...(cur.pelo.cob || {}), [v]: r.cobertura };
+      const cobs = Object.values(cur.pelo.cob), d = densidadDe(Math.min(...cobs));
+      if (d && !cur.pelo.densidadManual) {
+        cur.pelo.densidad = d; pintarPelo();
+        if (d !== 'normal') r.avisos = [...(r.avisos || []), d === 'calvo' ? 'Se detectó muy poco pelo: se recomendarán rapados y degradados cortos.' : 'Se detectó pelo escaso o entradas: se recomendarán cortes cortos con textura.'];
+      }
+    }
     ms.textContent = (r.avisos || []).join(' ') || 'Puntos detectados. Revísalos con Ajustar puntos si algo no calza.';
   } catch (e) {
     console.warn(e);
@@ -297,7 +307,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'b-nueva-visita') { nuevaVisita(b.dataset.nombre, b.dataset.tel); return; }
   if (b.dataset.visita) { abrir(b.dataset.visita).catch(mostrarError); return; }
-  if (b.dataset.op) { const [k, val] = b.dataset.op.split('|'); cur.pelo[k] = val; pintarPelo(); return; }
+  if (b.dataset.op) { const [k, val] = b.dataset.op.split('|'); cur.pelo[k] = val; if (k === 'densidad') cur.pelo.densidadManual = true; pintarPelo(); return; }
   if (b.dataset.ed) { const v = b.dataset.ed; editando[v] = !editando[v]; refrescar(v); }
   if (b.dataset.quitar) { const v = b.dataset.quitar; ['src', 'fotos', 'puntos'].forEach(k => delete cur[k][v]); if (v === 'frontal') cur.comp = null; editando[v] = false; $('#ms-' + v).textContent = ''; refrescar(v); estadoNuevo(); }
   if (b.dataset.pt) { const [v, k] = b.dataset.pt.split('|'); sel[v] = k; chips(v); dibujar(v); }
@@ -414,6 +424,9 @@ function mostrarFicha() {
   <div class="card rec"><h3>Rostro ${r.forma.toLowerCase()}</h3><p class="ayuda" style="margin-top:0">${fc.d}</p>
     <b>Corte</b><ul>${li(fc.c)}</ul><b>${fc.bt}</b><ul>${li(fc.b)}</ul>${fc.x.length ? `<b class="no">Evitar</b><ul>${li(fc.x)}</ul>` : ''}</div>
   ${ks ? `<div class="card rec"><h3>Cráneo ${r.subtipo}</h3><p class="ayuda" style="margin-top:0">${ks.d}</p><ul>${li(ks.c)}</ul>${ks.x.length ? `<b class="no">Evitar</b><ul>${li(ks.x)}</ul>` : ''}</div>` : ''}
+  ${r.temp[2] ? `<div class="card rec"><h3>Temperamento: ${esc(r.temp[0])}</h3><p class="ayuda" style="margin-top:0">Según visagismo, por las ${esc(r.temp[1])} del rostro.</p>
+    ${Object.entries(r.temp[2].pct).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="temp-f"><span>${k}</span><div class="bar"><i style="width:${v}%;background:${{ 'Colérico': 'var(--red)', 'Sanguíneo': '#f59e0b', 'Melancólico': 'var(--blue)', 'Fleumático': '#22c55e' }[k]}"></i></div><b>${v} %</b></div>`).join('')}
+    <p style="margin:10px 0 0">${esc(r.temp[2].texto)}</p></div>` : ''}
   ${r.aj.length ? `<div class="card rec"><h3>Ajustes finos</h3><ul>${li(r.aj)}</ul></div>` : ''}
   <div class="card rec"><h3>Tercios faciales</h3>
     <div class="bar"><i style="width:${r.T[0]}%;background:var(--blue)"></i><i style="width:${r.T[1]}%;background:var(--ink)"></i><i style="width:${r.T[2]}%;background:var(--red)"></i></div>
@@ -627,7 +640,7 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v19';
+const VERSION_APP = 'v20';
 if ('serviceWorker' in navigator) {
   const habiaControl = !!navigator.serviceWorker.controller;
   let recargando = false;

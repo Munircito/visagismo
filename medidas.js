@@ -36,14 +36,65 @@ export const OPC = {
   quien: [['barbero', 'El barbero'], ['yo', 'Yo mismo (selfie)']],
   largo: [['mojado', 'Mojado o con gorro', '', 0], ['rapado', 'Rapado', '≤1 cm', 0.4], ['corto', 'Corto', '1–3 cm', 1.2], ['medio', 'Medio', '3–7 cm', 2.5], ['largo', 'Largo', '+7 cm', 4]],
   textura: [['liso', 'Liso', 1], ['ondulado', 'Ondulado', 1.35], ['rizado', 'Rizado o afro', 1.9]],
+  densidad: [['normal', 'Normal', 'pelo completo'], ['escaso', 'Escaso', 'entradas o coronilla'], ['calvo', 'Muy poco', 'casi calvo']],
 };
 export function grosorPelo(pe) {
   const l = OPC.largo.find(o => o[0] === pe.largo) || OPC.largo[0];
   const t = OPC.textura.find(o => o[0] === pe.textura) || OPC.textura[0];
+  if (pe.densidad === 'calvo') return 0;
   const f = l[0] === 'mojado' || l[0] === 'rapado' ? 1 : t[2];
-  return +(l[3] * f).toFixed(1);
+  return +(l[3] * f * (pe.densidad === 'escaso' ? 0.6 : 1)).toFixed(1);
 }
 const CM_ENTRECEJO_NARIZ = 6.3, CM_LARGO_CRANEO = 19; // promedios de adulto, solo para pasar cm a píxeles
+
+// ---------------- Cantidad de pelo (desde la máscara) ----------------
+// Fracción de pelo frente a piel en la parte alta de la cabeza. Frontal: sobre la frente (punto 10 de la malla)
+// y entre las sienes; cenital: toda la cabeza. null si la foto no muestra bien esa zona.
+export function coberturaPelo(clases, w, h, { lm = null, cabeza = null } = {}) {
+  let pelo = 0, piel = 0;
+  const cuenta = c => { if (c === CLASE.PELO) pelo++; else if (c === CLASE.PIEL_CARA || c === CLASE.PIEL_CUERPO) piel++; };
+  if (lm) {
+    const x0 = Math.max(0, Math.round(Math.min(lm[234][0], lm[454][0]))), x1 = Math.min(w - 1, Math.round(Math.max(lm[234][0], lm[454][0])));
+    const yTope = Math.round(lm[10][1]), alto = Math.abs(lm[152][1] - lm[10][1]);
+    for (let y = Math.max(0, Math.round(yTope - alto * 0.9)); y < yTope; y++) for (let x = x0; x <= x1; x++) cuenta(clases[y * w + x]);
+    if (pelo + piel < (x1 - x0) * alto * 0.06) return null;
+  } else if (cabeza) {
+    for (let i = 0; i < cabeza.length; i++) if (cabeza[i]) cuenta(clases[i]);
+    if (pelo + piel < w * h * 0.03) return null;
+  } else return null;
+  return +(pelo / (pelo + piel)).toFixed(2);
+}
+export const densidadDe = cob => cob == null ? null : cob < 0.4 ? 'calvo' : cob < 0.7 ? 'escaso' : 'normal';
+
+// ---------------- Temperamento interpretado (visagismo, líneas del rostro) ----------------
+// Combina proporción vertical/horizontal, líneas rectas/curvas de la mandíbula, inclinación (frente vs mandíbula)
+// y la dirección de cejas y ojos. Devuelve porcentajes, el temperamento dominante y su interpretación.
+const TEMP_TXT = {
+  'Colérico': { l: 'líneas rectas y marcadas', i: 'Transmite fuerza, decisión y liderazgo.', r: 'Para reforzarlo: líneas limpias, laterales marcados, perfilados rectos. Para suavizarlo: textura, ondas y bordes difuminados.' },
+  'Sanguíneo': { l: 'líneas inclinadas y ascendentes', i: 'Transmite energía, alegría y sociabilidad.', r: 'Para reforzarlo: movimiento, asimetría, flequillos ladeados y textura. Para dar seriedad: líneas más simétricas y ordenadas.' },
+  'Melancólico': { l: 'líneas verticales suaves', i: 'Transmite sensibilidad, reflexión y elegancia.', r: 'Para reforzarlo: cortes clásicos, raya al lado y acabados pulidos. Para dar más energía: textura arriba y laterales más cortos.' },
+  'Fleumático': { l: 'líneas curvas y horizontales', i: 'Transmite calma, cercanía y confianza.', r: 'Para reforzarlo: formas redondeadas y peinados suaves. Para dar más presencia: altura arriba y laterales cortos con líneas rectas.' },
+};
+const lim = x => Math.max(-1, Math.min(1, x));
+export function temperamento(rel, fp, mp, comp) {
+  const vert = lim((rel - 1.3) / 0.25), recto = lim((mp - 0.8) / 0.1), incl = lim((fp - mp - 0.06) / 0.14);
+  const sube = comp ? ((comp.cejas && comp.cejas.incl > 6 ? 0.5 : 0) + (comp.ojos && comp.ojos.incl > 4 ? 0.5 : 0)) : 0;
+  const baja = comp ? ((comp.cejas && comp.cejas.incl < -3 ? 0.5 : 0) + (comp.ojos && comp.ojos.incl < -2 ? 0.5 : 0)) : 0;
+  const p = {
+    'Colérico': 0.2 + Math.max(0, recto) * 1.2 + Math.max(0, vert) * 0.4,
+    'Sanguíneo': 0.2 + Math.max(0, incl) * 1.1 + sube * 0.8,
+    'Melancólico': 0.2 + Math.max(0, vert) * 0.9 + Math.max(0, -recto) * 0.5 + baja * 0.6,
+    'Fleumático': 0.2 + Math.max(0, -vert) * 1.1 + Math.max(0, -recto) * 0.5,
+  };
+  const tot = Object.values(p).reduce((a, b) => a + b, 0);
+  const pct = Object.fromEntries(Object.entries(p).map(([k, v]) => [k, Math.round(v / tot * 100)]));
+  const orden = Object.keys(pct).sort((a, b) => pct[b] - pct[a]);
+  const [a, b] = orden, mixto = pct[b] >= pct[a] * 0.75;
+  const nombre = mixto ? `${a}-${b.toLowerCase()}` : a;
+  const t = TEMP_TXT[a];
+  const texto = `${t.i}${mixto ? ' Con un componente ' + b.toLowerCase() + ': ' + TEMP_TXT[b].i.charAt(0).toLowerCase() + TEMP_TXT[b].i.slice(1) : ''} ${t.r}`;
+  return { nombre, lineas: t.l, pct, texto };
+}
 
 // ---------------- Clasificación ----------------
 const D = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -103,7 +154,7 @@ export function medir(puntos, pelo = { largo: 'mojado', textura: 'liso' }, comp 
     forma: sh, rel: +(L / W).toFixed(2), fp: +(F / W).toFixed(2), mp: +(J / W).toFixed(2),
     T, ci: ci == null ? null : +ci.toFixed(1), fuente, craneo: cr, subtipo: sub, perfil, occ,
     pelo: { ...pelo, cm: tp, conf: tp === 0 ? 'alta' : tp <= 1.5 ? 'media' : 'baja' },
-    temp: TEMP[sh], aj: ajustes(T, perfil, occ, comp, pelo.sexo),
+    temp: (t => [t.nombre, t.lineas, t])(temperamento(L / W, F / W, J / W, comp)), aj: ajustes(T, perfil, occ, comp, pelo.sexo, pelo.densidad),
   };
 }
 
@@ -329,8 +380,10 @@ export const TEMP = {
   'Redonda': ['Fleumático', 'líneas curvas horizontales: calma y cercanía'], 'Corazón': ['Sanguíneo', 'líneas inclinadas: dinamismo'],
   'Diamante': ['Sanguíneo', 'líneas angulares: energía'], 'Triangular': ['Sanguíneo-colérico', 'base ancha: firmeza'],
 };
-function ajustes(T, perfil, occ, c, sexo) {
+function ajustes(T, perfil, occ, c, sexo, densidad) {
   const a = [], m = sexo === 'mujer';
+  if (densidad === 'calvo') a.push(m ? 'Poco pelo: cortes cortos con textura (pixie, bixie) dan más cuerpo; evitar largos lisos que dejan ver el cuero cabelludo.' : 'Muy poco pelo: lo que mejor se ve es asumirlo. Rapado a navaja o buzz cut con degradado se ven limpios y modernos. Evitar dejar largo arriba para tapar: resalta la calvicie. Una barba bien perfilada equilibra el rostro.');
+  else if (densidad === 'escaso') a.push(m ? 'Pelo escaso: capas cortas y textura dan volumen; evitar el largo recto y pesado.' : 'Pelo escaso o con entradas: cortes cortos con textura (crop con degradado, buzz) disimulan las entradas. Evitar peinados largos hacia atrás o tapar con mechones.');
   if (T[0] > 36) a.push('Frente amplia: flequillo o textura hacia adelante; evitar peinar todo hacia atrás.');
   if (T[0] < 29) a.push('Frente corta: peinados hacia arriba o atrás despejan y equilibran.');
   if (T[2] > 37) a.push(m ? 'Tercio inferior largo: volumen a la altura del mentón (bob, ondas) lo equilibra.' : 'Tercio inferior largo: barba corta en el mentón y más llena a los lados.');
@@ -410,6 +463,9 @@ export const CORTES = {
   lados: { n: 'Volumen a los lados', p: 'a haircut with lots of volume and length on the sides, puffy wide sides and flat top' },
   rapadoAlto: { n: 'Rapado alto + volumen abajo', p: 'sides shaved high to the skin with longer heavier hair low at the back and nape, flat top' },
   slick: { n: 'Peinado hacia atrás', p: 'medium length hair slicked straight back with a wet look, tapered sides' },
+  navaja: { n: 'Rapado a navaja', p: 'a completely shaved head with a smooth, clean, naturally shiny bald scalp, no hair on top or sides' },
+  buzzFade: { n: 'Buzz cut con degradado', p: 'a very short buzz cut (grade 1 on top) with a skin fade on the sides and a sharp clean lineup' },
+  cropFade: { n: 'Crop corto con degradado', p: 'a very short textured crop with a short forward fringe and a high skin fade on the sides' },
   // Mujer (g) con largo (l)
   m_pixie: { g: 'mujer', l: 'corto', n: 'Pixie clásico', p: "a woman's classic pixie cut: very short back and sides, slightly longer soft textured top" },
   m_pixieLargo: { g: 'mujer', l: 'corto', n: 'Pixie con flequillo largo', p: "a woman's long pixie cut with short back and sides and a long side-swept fringe" },
@@ -468,7 +524,20 @@ export function sugerenciasCorte(r, { sexo = 'hombre', largo = null } = {}) {
   const delLargo = x => !mujer || !largo || CORTES[x].l === largo;
   const noTodos = [...new Set([...f.no, ...c.no])];
   const si = [...new Set([...f.si, ...c.si])].filter(x => !noTodos.includes(x) && delLargo(x));
-  const noLargo = noTodos.filter(delLargo), no = noLargo.length ? noLargo : noTodos;
-  const otros = Object.keys(CORTES).filter(x => delSexo(x) && delLargo(x) && !si.includes(x) && !no.includes(x));
-  return { si, no, otros };
+  const noLargo = noTodos.filter(delLargo);
+  let no = noLargo.length ? noLargo : noTodos, siF = si;
+  // Poco pelo: manda la cantidad de pelo por sobre la forma del rostro
+  const dens = r.pelo && r.pelo.densidad;
+  if (dens === 'calvo' || dens === 'escaso') {
+    if (!mujer) {
+      siF = dens === 'calvo' ? ['navaja', 'buzzFade', 'buzz', 'cropFade'] : ['cropFade', 'buzzFade', 'buzz', 'crop', 'navaja'];
+      no = ['pompadour', 'quiff', 'slick', 'medio', 'flequillo', 'ladeado', 'raya', 'casco', 'fauxhawk'].filter(x => CORTES[x]);
+    } else {
+      const finos = ['m_pixie', 'm_bixie', 'm_garcon', 'm_bob', 'm_lob', 'm_shag'].filter(delLargo);
+      siF = [...new Set([...finos, ...si])].filter(x => x !== 'm_recto');
+      no = [...new Set(['m_recto', 'm_largoFleco', ...no])].filter(x => !siF.includes(x));
+    }
+  }
+  const otros = Object.keys(CORTES).filter(x => delSexo(x) && delLargo(x) && !siF.includes(x) && !no.includes(x));
+  return { si: siF, no, otros };
 }

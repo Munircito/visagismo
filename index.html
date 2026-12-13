@@ -234,6 +234,7 @@ button,.btn,.item{-webkit-user-select:none;user-select:none;touch-action:manipul
 .credencial{display:grid;gap:6px;margin-top:10px;padding:12px 14px;border-radius:14px;background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.35);font-size:14px}
 .credencial code{font:600 15px ui-monospace,monospace;background:rgba(0,0,0,.35);padding:2px 8px;border-radius:8px;user-select:all}
 .credencial small{color:var(--mut)}
+.temp-f{display:grid;grid-template-columns:92px 1fr 44px;gap:8px;align-items:center;font-size:13px;margin-top:6px}.temp-f .bar{margin:0;height:8px}.temp-f b{text-align:right}
 #toast-error{position:fixed;left:12px;right:12px;top:calc(70px + env(safe-area-inset-top));z-index:200;background:#7f1d1d;color:#fff;padding:12px 14px;border-radius:14px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
 .volver{min-height:40px;padding:0 14px;border-radius:99px;font-size:14px;margin-bottom:10px;background:rgba(255,255,255,.06)}
 .perfil-cab{display:flex;gap:16px;align-items:center}
@@ -271,6 +272,7 @@ button,.btn,.item{-webkit-user-select:none;user-select:none;touch-action:manipul
     <div class="campo"><span class="lbl">Sexo</span><div class="seg" data-grupo="sexo"></div></div>
     <div class="campo" id="campo-deseado" hidden><span class="lbl">Largo de cabello que quiere</span><div class="seg" data-grupo="deseado"></div></div>
     <div class="campo"><span class="lbl">¿Quién toma las fotos?</span><div class="seg" data-grupo="quien"></div></div>
+    <div class="campo"><span class="lbl">Cantidad de pelo <small style="font-weight:400;color:var(--mut)">(se detecta sola con la foto)</small></span><div class="seg" data-grupo="densidad"></div></div>
     <div class="campo"><span class="lbl">¿Cómo está el pelo?</span><div class="seg" data-grupo="largo"></div></div>
     <div class="campo" id="campo-textura" style="margin:0"><span class="lbl">Textura</span><div class="seg" data-grupo="textura"></div></div>
     <p class="msg" id="nota-pelo" style="margin-bottom:0"></p>
