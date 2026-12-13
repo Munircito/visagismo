@@ -190,7 +190,7 @@ function ir(p) {
   $('#t-cuenta').classList.toggle('on', p === 'cuenta');
   $('#t-historial').classList.toggle('on', p === 'historial');
   $('#t-nuevo').classList.toggle('on', p === 'nuevo');
-  $('#sub').textContent = { historial: esCliente() ? 'Mi perfil' : 'Historial', nuevo: 'Fotos y puntos', ficha: 'Ficha', probador: 'Probador', cuenta: 'Cuenta', cliente: 'Cliente' }[p];
+  $('#sub').textContent = { historial: nombreInicio(), nuevo: 'Fotos y puntos', ficha: 'Ficha', probador: 'Probador', cuenta: 'Cuenta', cliente: 'Cliente' }[p];
   window.scrollTo(0, 0);
   if (p === 'nuevo') Object.keys(VISTAS).forEach(dibujar);
 }
@@ -573,7 +573,7 @@ function pintarLista() {
   const q = $('#buscar').value.trim().toLowerCase();
   const cs = clientes().filter(c => !q || c.k.includes(q) || (c.telefono || '').includes(q));
   $('#clientes-dl').innerHTML = clientes().map(c => `<option value="${esc(c.nombre)}">`).join('');
-  if (!cs.length) { $('#lista').innerHTML = `<div class="vacio">${q ? 'Ningún cliente coincide con la búsqueda.' : 'Aún no hay análisis guardados.<br>Toca <b>Nuevo</b> para el primero.'}</div>`; return; }
+  if (!cs.length) { $('#lista').innerHTML = !usuarioNube || esInvitado() ? '' : `<div class="vacio">${q ? 'Ningún cliente coincide con la búsqueda.' : 'Aún no hay análisis guardados.<br>Toca <b>Nuevo</b> para el primero.'}</div>`; return; }
   $('#lista').innerHTML = cs.map(c => { const r = c.ultima; return `<button type="button" class="item" data-cliente="${esc(c.k)}">
     ${mini(r) ? `<img src="${mini(r)}" alt="">` : '<span class="ph"></span>'}
     <span><b>${esc(c.nombre)}</b><small>${esc(r.resultado?.forma || '')}${r.resultado?.craneo ? ' · ' + esc(r.resultado.craneo) : ''} · ${c.visitas.length} ${c.visitas.length === 1 ? 'visita' : 'visitas'}</small></span>
@@ -691,7 +691,7 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v21';
+const VERSION_APP = 'v22';
 if ('serviceWorker' in navigator) {
   const habiaControl = !!navigator.serviceWorker.controller;
   let recargando = false;
@@ -772,11 +772,13 @@ function formLogin(dest, modo) {
     catch (err) { msg.textContent = err.message; }
   });
 }
+function nombreInicio() { return esCliente() ? 'Mi perfil' : !usuarioNube ? 'Inicio' : esInvitado() ? 'Mis análisis' : 'Historial'; }
 function aplicarModo() {
   document.body.classList.toggle('modo-cliente', esCliente());
   document.body.classList.toggle('modo-invitado', esInvitado());
   document.body.classList.toggle('modo-anonimo', !usuarioNube);
-  $('#t-historial').lastChild.textContent = esCliente() ? 'Mi perfil' : 'Historial';
+  $('#t-historial').lastChild.textContent = nombreInicio();
+  if (!$('#p-historial').hidden) $('#sub').textContent = nombreInicio();
   $('#titulo-hist').textContent = esCliente() ? 'Mi perfil' : esInvitado() || !usuarioNube ? 'Mis análisis' : 'Clientes';
   if (esCliente() && !$('#p-nuevo').hidden) ir('historial');
 }
