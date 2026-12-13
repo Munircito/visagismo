@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Visagismo Dueik",
-  "short_name": "Visagismo Dueik",
-  "description": "Análisis de rostro y cráneo para recomendar corte y barba.",
+  "name": "Estudio Dueik",
+  "short_name": "Estudio Dueik",
+  "description": "Estudio Dueik: visagismo, análisis de rostro y probador de cortes con IA.",
   "lang": "es-CL",
   "start_url": "/",
   "scope": "/",

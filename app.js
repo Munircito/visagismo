@@ -1,4 +1,4 @@
-// Visagismo Dueik — interfaz, cámara en vivo, MediaPipe en el celular y almacenamiento local.
+// Estudio Dueik — interfaz, cámara en vivo, MediaPipe en el celular y almacenamiento local.
 import {
   VISTAS, OPC, CLASE, plantilla, grosorPelo, medir, fichaTexto, FACE, SKULL,
   frontalDesde, perfilDesde, cenitalDesde, mascara, region, CORTES, sugerenciasCorte, recRostro, recCraneo,
@@ -413,7 +413,7 @@ function mostrarFicha() {
   $('#btn-probar').addEventListener('click', () => { if (!cur.src.frontal) return; mostrarProbador(); });
   $('#btn-compartir').addEventListener('click', async e => {
     const txt = fichaTexto(nombre, r, cur.notas);
-    try { if (navigator.share) await navigator.share({ title: 'Ficha Visagismo Dueik', text: txt }); else { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copiada'; } }
+    try { if (navigator.share) await navigator.share({ title: 'Ficha Estudio Dueik', text: txt }); else { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copiada'; } }
     catch (err) { if (err.name !== 'AbortError') { try { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copiada'; } catch (x) { /* nada */ } } }
   });
   if ($('#btn-borrar')) $('#btn-borrar').addEventListener('click', borrar);
@@ -828,7 +828,7 @@ async function pintarAccesoCliente(c) {
     e.preventDefault(); const f = e.target, m = $('#m-acceso'); m.textContent = 'Creando…';
     try {
       await Nube.api('/api/usuarios', { accion: 'crear', rol: 'cliente', nombre: c.nombre, cliente_clave: c.k, email: f.email.value.trim(), clave: f.clave.value });
-      const datos = `Visagismo Dueik\n${location.origin}\nCorreo: ${f.email.value.trim()}\nClave: ${f.clave.value}`;
+      const datos = `Estudio Dueik\n${location.origin}\nCorreo: ${f.email.value.trim()}\nClave: ${f.clave.value}`;
       await repintar();
       const p = document.createElement('p'); p.className = 'msg'; p.textContent = 'Acceso creado. Entrégale el link, su correo y la clave temporal (la puede cambiar en Cuenta).'; cont.appendChild(p);
       if (c.telefono) { const w = whatsapp(c.telefono); if (w) { const a = document.createElement('a'); a.className = 'btn'; a.style.width = '100%'; a.target = '_blank'; a.rel = 'noopener'; a.href = w + '?text=' + encodeURIComponent(datos); a.textContent = 'Enviar acceso por WhatsApp'; cont.appendChild(a); } }
@@ -1184,8 +1184,8 @@ $('#b-compartir-app').addEventListener('click', () => {
   let h = $('#hoja-compartir');
   if (!h) {
     h = document.createElement('div'); h.id = 'hoja-compartir'; h.className = 'hoja'; h.hidden = true;
-    h.innerHTML = `<div class="hoja-fondo" data-cerrar></div><div class="hoja-caja" role="dialog" aria-label="Compartir Visagismo Dueik">
-      <span class="hoja-asa"></span><h3>Visagismo Dueik</h3>
+    h.innerHTML = `<div class="hoja-fondo" data-cerrar></div><div class="hoja-caja" role="dialog" aria-label="Compartir Estudio Dueik">
+      <span class="hoja-asa"></span><h3>Estudio Dueik</h3>
       <button type="button" class="hoja-op" id="op-instalar"><b>📲 Añadir como aplicación</b><small id="op-instalar-txt"></small></button>
       <div class="hoja-ios" id="op-ios" hidden><b>En iPhone o iPad:</b><ol><li>Abre este enlace en <b>Safari</b>.</li><li>Toca <b>Compartir</b> (el cuadrado con la flecha hacia arriba).</li><li>Elige <b>Agregar a inicio</b> y luego <b>Agregar</b>.</li></ol></div>
       <button type="button" class="hoja-op" id="op-enlace"><b>🔗 Compartir enlace</b><small>WhatsApp, mensajes, correo…</small></button>
@@ -1197,12 +1197,12 @@ $('#b-compartir-app').addEventListener('click', () => {
       if (esInstalada()) { avisar('Ya la estás usando como aplicación.'); return; }
       if (avisoInstalar) { if (await instalarApp()) { h.hidden = true; avisar('¡Listo! Quedó en tu pantalla de inicio.'); } return; }
       $('#op-ios').hidden = false;
-      if (!esIOS()) $('#op-ios').innerHTML = '<b>En Android:</b><ol><li>Abre el menú del navegador (⋮ arriba a la derecha).</li><li>Toca <b>Agregar a pantalla de inicio</b> o <b>Instalar app</b>.</li></ol>';
+      if (!esIOS()) $('#op-ios').innerHTML = '<b>En Android (Chrome):</b><ol><li>Toca los <b>⋮</b> arriba a la derecha.</li><li>Baja hasta el final del menú y toca <b>Instalar y crear acceso directo</b> (en versiones antiguas: <b>Agregar a la pantalla principal</b>).</li><li>Elige <b>Instalar</b>.</li></ol><small>Si no aparece, usa la app un minuto y vuelve a tocar <b>Añadir como aplicación</b>: Chrome activa la instalación directa.</small>';
     });
     $('#op-enlace').addEventListener('click', async () => {
       const url = location.origin + '/';
-      const texto = 'Visagismo Dueik: análisis de rostro y probador de cortes. Ábrelo y agrégalo a tu pantalla de inicio (en iPhone: Safari → Compartir → Agregar a inicio).';
-      try { if (navigator.share) { await navigator.share({ title: 'Visagismo Dueik', text: texto, url }); h.hidden = true; return; } }
+      const texto = 'Estudio Dueik: visagismo, análisis de rostro y probador de cortes con IA. Ábrelo y agrégalo a tu pantalla de inicio (en iPhone: Safari → Compartir → Agregar a inicio).';
+      try { if (navigator.share) { await navigator.share({ title: 'Estudio Dueik', text: texto, url }); h.hidden = true; return; } }
       catch (e) { if (e && e.name === 'AbortError') return; }
       copiarEnlace();
     });
