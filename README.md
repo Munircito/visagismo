@@ -84,3 +84,6 @@ Orden por defecto (`IA_ORDEN`): `cloudflare,grok,gemini,openai`. Cloudflare es g
 los demás son de pago y solo se usan si su clave existe en Vercel: `XAI_API_KEY` (Grok, modelo `grok-imagine-image-2.0`),
 `GEMINI_API_KEY` (`gemini-2.5-flash-image`), `OPENAI_API_KEY` (`gpt-image-2`, calidad `medium`).
 Claude y DeepSeek no generan imágenes, por eso no están.
+- Respaldo gratis en el celular: si el servidor responde sin cupo o con error, el probador llama a una demo pública de
+  **Qwen-Image-Edit** (Apache 2.0) en Hugging Face (`multimodalart/Qwen-Image-Edit-Fast`, luego `Qwen/Qwen-Image-Edit`)
+  con `@gradio/client`. Usa el cupo gratis de GPU de cada celular. La calidad rápida de Cloudflare se genera a 768 px.

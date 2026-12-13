@@ -82,7 +82,7 @@ export async function api(ruta, cuerpo) {
   const t = await token();
   const r = await fetch(ruta, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify(cuerpo) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
+  if (!r.ok) { const e = new Error(j.error || ('Error ' + r.status)); e.status = r.status; throw e; }
   return j;
 }
 export async function entrar(email, clave) {

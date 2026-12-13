@@ -123,13 +123,15 @@ module.exports = async (req, res) => {
     // Tamaño de salida: misma proporción que la foto, múltiplos de 16, lado mayor 1024
     const pw = Math.max(64, Number(b.ancho) || 768), ph = Math.max(64, Number(b.alto) || 1024);
     const k = 1024 / Math.max(pw, ph), w = Math.round(pw * k / 16) * 16, h = Math.round(ph * k / 16) * 16;
+    // Calidad rápida a 768 px: gasta cerca de la mitad del cupo gratis (la cara se repone desde la foto original)
+    const kr = 768 / Math.max(pw, ph), wr = Math.round(pw * kr / 16) * 16, hr = Math.round(ph * kr / 16) * 16;
     const pro = b.calidad !== 'rapida', texto = prompt(corte);
 
     // La cascada: cada paso solo se usa si el anterior falló o se quedó sin cupo
     const pasos = {
       cloudflare: [
         ...(pro ? [['Cloudflare alta calidad', () => cloudflare(MODELO_PRO, texto, imagen, w, h)]] : []),
-        ['Cloudflare rápida', () => cloudflare(MODELO, texto, imagen, w, h)],
+        ['Cloudflare rápida', () => cloudflare(MODELO, texto, imagen, wr, hr)],
       ],
       grok: [['Grok', () => grok(texto, imagen)]],
       gemini: [['Gemini', () => gemini(texto, imagen)]],

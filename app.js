@@ -694,7 +694,7 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v26';
+const VERSION_APP = 'v27';
 if ('serviceWorker' in navigator) {
   const habiaControl = !!navigator.serviceWorker.controller;
   let recargando = false;
@@ -1048,12 +1048,45 @@ const pruebasPorFoto = new WeakMap();
 function pruebasDe(foto) { if (!pruebasPorFoto.has(foto)) pruebasPorFoto.set(foto, {}); return pruebasPorFoto.get(foto); }
 function aBase64(blob) { return new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); }); }
 // El modelo gratuito acepta fotos de menos de 512 px por lado
-async function fotoParaIA() {
-  const s = cur.src.frontal, k = Math.min(1, 496 / Math.max(s.width, s.height)), c = document.createElement('canvas');
+async function fotoParaIA(lado = 496) {
+  const s = cur.src.frontal, k = Math.min(1, lado / Math.max(s.width, s.height)), c = document.createElement('canvas');
   c.width = Math.round(s.width * k); c.height = Math.round(s.height * k);
   c.getContext('2d').drawImage(s, 0, 0, c.width, c.height);
   return { imagen: await aBase64(await new Promise(ok => c.toBlob(ok, 'image/jpeg', .92))), ancho: s.width, alto: s.height };
 }
+// ---------- Respaldo gratis: Qwen-Image-Edit (Apache 2.0) en demos públicas de Hugging Face ----------
+// Lo pide el propio celular, así que usa el cupo gratis de GPU de ese celular (unas 2-3 pruebas al día),
+// no el de la barbería. Se usa solo cuando el servidor se quedó sin cupo o falló.
+const ESPACIOS_QWEN = ['multimodalart/Qwen-Image-Edit-Fast', 'Qwen/Qwen-Image-Edit'];
+let gradioMod = null;
+async function qwenGratis(descripcion, avance) {
+  gradioMod = gradioMod || await import('https://cdn.jsdelivr.net/npm/@gradio/client@1/dist/index.min.js');
+  const { Client } = gradioMod, archivo = gradioMod.handle_file || (x => x);
+  const { imagen } = await fotoParaIA(768);
+  const foto = await (await fetch('data:image/jpeg;base64,' + imagen)).blob();
+  const texto = `Change only the hairstyle to: ${descripcion}. Keep exactly the same person: same face, identity, eyes, nose, mouth, skin, expression, ears, clothing, background, lighting and framing. Do not add a beard, mustache or any facial hair. Realistic natural hair with real texture, photorealistic, no text.`;
+  let ultimo = null;
+  for (const espacio of ESPACIOS_QWEN) {
+    try {
+      avance(`Probando con Qwen (gratis)…`);
+      const app = await Client.connect(espacio);
+      const r = await app.predict('/infer', [archivo(foto), texto, 0, true, 1, 8, false]);
+      const out = r && r.data && r.data[0];
+      const url = out && (out.url || (typeof out === 'string' ? out : null));
+      if (!url) throw new Error('Qwen no devolvió imagen');
+      const blob = await (await fetch(url)).blob();
+      rastrear('ia_gratis', 'Qwen · ' + espacio.split('/')[0]);
+      return blob;
+    } catch (e) {
+      ultimo = e; console.warn('Qwen', espacio, e);
+      if (/quota|exceeded|limit/i.test(String(e && (e.message || e)))) break;   // sin cupo en este celular: no insistir
+    }
+  }
+  rastrear('ia_gratis', 'Qwen falló');
+  const msg = String(ultimo && (ultimo.message || ultimo) || '');
+  throw new Error(/quota|exceeded|limit/i.test(msg) ? 'Se acabaron las pruebas gratis de hoy (también las de respaldo en este celular). Vuelven a las 21:00.' : 'No se pudo generar el corte con el respaldo gratis. Intenta de nuevo más tarde.');
+}
+
 // ---------- Mantener la cara original ----------
 // La IA cambia el pelo; después se pone encima la cara original (ojos, nariz, boca, mejillas, mandíbula),
 // alineada con la malla facial. Así la cara queda idéntica y no puede aparecer barba.
@@ -1294,10 +1327,17 @@ function mostrarProbador() {
     $('#cargando').hidden = false; $('#txt-cargando').textContent = `Probando ${nombre}…`;
     bloquear(true);
     try {
-      const j = await Nube.api('/api/probar', { ...(await fotoParaIA()), corte: descripcion, calidad: calidadIA() });
-      if (j.aviso) setTimeout(() => { $('#msg-probador').textContent = nombre + ' · ' + j.aviso; }, 0);
-      const tipo = j.imagen.startsWith('iVBOR') ? 'image/png' : 'image/jpeg';
-      const blob = await (await fetch(`data:${tipo};base64,${j.imagen}`)).blob();
+      let blob;
+      try {
+        const j = await Nube.api('/api/probar', { ...(await fotoParaIA()), corte: descripcion, calidad: calidadIA() });
+        if (j.aviso) $('#msg-probador').textContent = nombre + ' · ' + j.aviso;
+        const tipo = j.imagen.startsWith('iVBOR') ? 'image/png' : 'image/jpeg';
+        blob = await (await fetch(`data:${tipo};base64,${j.imagen}`)).blob();
+      } catch (e) {
+        if (![429, 500, 502, 503, 504].includes(e.status)) throw e;   // sin cupo o falla del servidor → respaldo gratis
+        blob = await qwenGratis(descripcion, t => { $('#txt-cargando').textContent = t; });
+        $('#msg-probador').textContent = nombre + ' · se usó Qwen (respaldo gratis)';
+      }
       $('#txt-cargando').textContent = 'Ajustando para mantener su cara…';
       const final = await conservarCara(blob);
       pruebas[id] = final; base = id; mostrar(id, final);
@@ -1449,7 +1489,7 @@ function rastrear(tipo, detalle = '') {
 })();
 
 // ===================== Panel (dashboard) para super y admin =====================
-const NOMBRE_EVENTO = { visita: 'Visitas', registro: 'Cuentas creadas', login: 'Inicios de sesión', analisis: 'Análisis hechos', instalar: 'Instalaciones (botón)', instalada: 'Instalaciones', compartir_app: 'Veces compartido', ficha_pdf: 'Fichas PDF', ficha_html: 'Fichas HTML', color: 'Colores probados', ia: 'Cortes con IA', ia_error: 'Errores de IA' };
+const NOMBRE_EVENTO = { visita: 'Visitas', registro: 'Cuentas creadas', login: 'Inicios de sesión', analisis: 'Análisis hechos', instalar: 'Instalaciones (botón)', instalada: 'Instalaciones', compartir_app: 'Veces compartido', ficha_pdf: 'Fichas PDF', ficha_html: 'Fichas HTML', color: 'Colores probados', ia: 'Cortes con IA', ia_error: 'Errores de IA', ia_gratis: 'Respaldo gratis (Qwen)' };
 let diasPanel = 30;
 function barrasLista(pares, total) {
   const max = Math.max(1, ...pares.map(p => p[1]));
@@ -1496,7 +1536,7 @@ async function pintarPanel() {
     <h4 class="pt">De dónde llegan</h4>${barrasLista((d.origen || []).map(o => [o.origen, o.n, `· ${o.unicos} pers.`]))}
     <h4 class="pt">Dispositivos</h4>${barrasLista((d.dispositivo || []).map(o => [o.dispositivo, o.n]))}
     <h4 class="pt">Clics y acciones</h4>${barrasLista(Object.entries(t).filter(([k]) => k !== 'visita').map(([k, v]) => [NOMBRE_EVENTO[k] || k, v]).sort((a, b) => b[1] - a[1]))}
-    <h4 class="pt">Uso de la IA</h4>${barrasLista((d.ia || []).map(x => [(x.tipo === 'ia_error' ? '✕ ' : '✓ ') + (x.detalle || '—'), x.n]))}
+    <h4 class="pt">Uso de la IA</h4>${barrasLista((d.ia || []).map(x => [(x.tipo === 'ia_error' || /falló/.test(x.detalle) ? '✕ ' : '✓ ') + (x.detalle || '—'), x.n]))}
     <h4 class="pt">Rostros analizados <small>(periodo)</small></h4>${barrasLista(contar(enPeriodo, r => res(r).forma))}
     <h4 class="pt">Cráneos</h4>${barrasLista(contar(enPeriodo, r => res(r).craneo))}
     <h4 class="pt">Temperamentos</h4>${barrasLista(contar(enPeriodo, r => res(r).temp && res(r).temp[0]))}
