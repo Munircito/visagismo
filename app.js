@@ -694,7 +694,7 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v25';
+const VERSION_APP = 'v26';
 if ('serviceWorker' in navigator) {
   const habiaControl = !!navigator.serviceWorker.controller;
   let recargando = false;
@@ -1216,7 +1216,7 @@ async function teñir(blob, hex) {
 }
 
 let tabProbador = 'cortes';
-function calidadIA() { try { return localStorage.getItem('calidadIA') || 'pro'; } catch (_) { return 'pro'; } }
+function calidadIA() { try { return localStorage.getItem('calidadIA') || 'rapida'; } catch (_) { return 'rapida'; } }
 
 function mostrarProbador() {
   const r = cur.res, mujer = cur.pelo.sexo === 'mujer';
