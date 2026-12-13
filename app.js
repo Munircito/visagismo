@@ -592,7 +592,7 @@ $('#inp-importar').addEventListener('change', async e => {
 });
 
 // ===================== Instalación y modo sin conexión =====================
-let avisoInstalar = null;
+let avisoInstalar = window.__bip || null;   // capturado temprano en index.html para no perderlo
 const esIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const esInstalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 async function instalarApp() {
@@ -601,7 +601,7 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v16';
+const VERSION_APP = 'v17';
 if ('serviceWorker' in navigator) {
   const habiaControl = !!navigator.serviceWorker.controller;
   let recargando = false;
@@ -623,6 +623,7 @@ if ('serviceWorker' in navigator) {
   const instalada = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const mostrarBanda = !instalada && leer('vis-banda') !== 'no';
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); avisoInstalar = e; if (mostrarBanda) banda.hidden = false; });
+  if (avisoInstalar && mostrarBanda) banda.hidden = false;
   addEventListener('appinstalled', () => { avisoInstalar = null; banda.hidden = true; });
   if (mostrarBanda && esIOS()) { $('#txt-instalar').textContent = 'Para instalar: toca Compartir y luego "Agregar a inicio".'; btn.hidden = true; banda.hidden = false; }
   btn.addEventListener('click', async () => { if (await instalarApp()) banda.hidden = true; });
