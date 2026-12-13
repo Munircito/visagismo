@@ -235,6 +235,20 @@ button,.btn,.item{-webkit-user-select:none;user-select:none;touch-action:manipul
 .credencial code{font:600 15px ui-monospace,monospace;background:rgba(0,0,0,.35);padding:2px 8px;border-radius:8px;user-select:all}
 .credencial small{color:var(--mut)}
 .temp-f{display:grid;grid-template-columns:92px 1fr 44px;gap:8px;align-items:center;font-size:13px;margin-top:6px}.temp-f .bar{margin:0;height:8px}.temp-f b{text-align:right}
+.modo-invitado .solo-equipo,.modo-cliente .no-cliente{display:none!important}
+.bienv{display:block;font-size:20px;margin-bottom:2px}
+.probar-sin{width:100%;margin-top:10px;min-height:46px;background:none;border:1px dashed rgba(255,255,255,.25)}
+.trampa{position:absolute!important;left:-9999px!important;width:1px!important;height:1px!important;opacity:0}
+.acciones.exportar{margin-top:8px}.acciones.exportar button{flex:1;min-height:44px;font-size:14px}
+@media print{
+  :root{--bg:#fff;--ink:#111;--mut:#555;--line:#ddd;--glass:#fff;--glass2:#fff;--card:#fff;color-scheme:light}
+  html,body{background:#fff!important;color:#111!important}
+  .fondo,header.top,nav.tab,#toast-error,#toast-ok,.banda,button,form,.acciones,.volver,#ficha-cta,.probar-cta,.msg{display:none!important}
+  main>section:not(#p-ficha){display:none!important}
+  .card,.kpi{background:#fff!important;border:1px solid #ddd!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;break-inside:avoid}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .fotos img{max-height:220px}
+}
 #toast-error{position:fixed;left:12px;right:12px;top:calc(70px + env(safe-area-inset-top));z-index:200;background:#7f1d1d;color:#fff;padding:12px 14px;border-radius:14px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
 .volver{min-height:40px;padding:0 14px;border-radius:99px;font-size:14px;margin-bottom:10px;background:rgba(255,255,255,.06)}
 .perfil-cab{display:flex;gap:16px;align-items:center}

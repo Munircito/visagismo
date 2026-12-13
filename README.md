@@ -67,3 +67,8 @@ La cuenta queda ligada al nombre del cliente tal como está en el historial.
 Si se acaba el cupo gratis de Cloudflare, `api/probar.js` intenta con Gemini cuando existe la variable
 `GEMINI_API_KEY` en Vercel (modelo por defecto `gemini-2.5-flash-image`, cambiable con `GEMINI_IMAGE_MODEL`).
 Con Google AI Pro se pueden usar los créditos mensuales de Google Cloud para pagar esas imágenes.
+
+## Invitados (registro propio)
+Al abrir la app sin sesión aparece "Crear cuenta / Entrar / Probar sin cuenta". El registro (`api/registro.js`)
+crea cuentas con rol `invitado`: solo ven y guardan sus propios análisis (reglas en Supabase). El equipo ve
+todos los análisis de los invitados. La ficha se puede descargar como PDF (imprimir → Guardar como PDF) o HTML.

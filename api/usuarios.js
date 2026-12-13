@@ -40,8 +40,9 @@ module.exports = async (req, res) => {
     const otro = await perfilDe(id);
     if (otro.rol === 'super') return responder(res, 403, { error: 'El superusuario no se puede modificar desde aquí.' });
     if (id === yo.id && accion !== 'clave') return responder(res, 400, { error: 'No puedes cambiar tu propio rol ni desactivarte.' });
-    if (!esJefe(yo) && otro.rol !== 'cliente') return responder(res, 403, { error: 'No tienes permiso para esto.' });
-    if (accion === 'rol' && otro.rol === 'cliente') return responder(res, 400, { error: 'Una cuenta de cliente no puede pasar al equipo.' });
+    const externo = otro.rol === 'cliente' || otro.rol === 'invitado';
+    if (!esJefe(yo) && !externo) return responder(res, 403, { error: 'No tienes permiso para esto.' });
+    if (accion === 'rol' && externo) return responder(res, 400, { error: 'Una cuenta de cliente o invitado no puede pasar al equipo desde aquí.' });
 
     if (accion === 'rol') {
       if (!ROLES_ASIGNABLES.includes(b.rol)) return responder(res, 400, { error: 'Rol inválido.' });

@@ -27,6 +27,13 @@ export async function alCambiarSesion(fn) {
   // Importante: no llamar a Supabase dentro del aviso (bloquea el inicio de sesión). Se difiere al siguiente ciclo.
   c.auth.onAuthStateChange((evento, s) => { setTimeout(() => fn(s ? s.user : null, evento), 0); });
 }
+// Registro de invitado (cuenta propia del cliente) y entrada inmediata
+export async function registrar(nombre, email, clave, web = '') {
+  const r = await fetch('/api/registro', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre, email, clave, web }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'No se pudo crear la cuenta.');
+  await entrar(email, clave);
+}
 export async function recuperarClave(email) {
   const c = await cliente();
   const { error } = await c.auth.resetPasswordForEmail(email, { redirectTo: location.origin });

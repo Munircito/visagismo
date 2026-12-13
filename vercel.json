@@ -64,6 +64,9 @@
     },
     "api/usuarios.js": {
       "maxDuration": 15
+    },
+    "api/registro.js": {
+      "maxDuration": 15
     }
   }
 }
