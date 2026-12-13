@@ -18,6 +18,27 @@ function prompt(corte) {
   ].join(' ');
 }
 
+// Respaldo de pago (opcional): Gemini con los créditos de Google AI Pro. Solo se usa si existe GEMINI_API_KEY.
+const MODELO_GEMINI = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
+async function generarGemini(texto, imagen) {
+  const clave = process.env.GEMINI_API_KEY;
+  if (!clave) return { error: 'sin clave de Gemini' };
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODELO_GEMINI)}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': clave },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: texto }, { inlineData: { mimeType: 'image/jpeg', data: imagen } }] }],
+      generationConfig: { responseModalities: ['IMAGE'] },
+    }),
+  });
+  const j = await r.json().catch(() => ({}));
+  const partes = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+  const p = partes.find(x => (x.inlineData || x.inline_data));
+  if (r.ok && p) return { img: (p.inlineData || p.inline_data).data };
+  const msg = (j.error && j.error.message) || (r.ok ? 'Gemini no devolvió imagen' : 'HTTP ' + r.status);
+  return { error: msg, cupo: r.status === 429 || /quota|exhaust|billing|limit/i.test(msg) };
+}
+
 async function generar(cuenta, token, modelo, texto, imagen, w, h) {
   const form = new FormData();
   form.append('prompt', texto);
@@ -57,8 +78,13 @@ module.exports = async (req, res) => {
       if (r2.img) { r = r2; aviso = 'se usó la calidad rápida (la profesional no estaba disponible)'; }
       else r = r2;
     }
+    if (!r.img && process.env.GEMINI_API_KEY) {   // 3) respaldo: Gemini
+      const r3 = await generarGemini(texto, imagen);
+      if (r3.img) { r = r3; aviso = 'se acabó el cupo gratis de hoy; se usó Gemini (créditos de Google)'; }
+      else { console.error('Gemini:', r3.error); r = { ...r, error: r.error + ' · Gemini: ' + r3.error, cupo: r.cupo && r3.cupo }; }
+    }
     if (!r.img) {
-      if (r.cupo) return responder(res, 429, { error: 'Se acabaron las pruebas gratis de hoy. Vuelven a estar disponibles mañana.' });
+      if (r.cupo) return responder(res, 429, { error: 'Se acabaron las pruebas gratis de hoy. Vuelven a las 21:00 (hora de Chile).' });
       return responder(res, 502, { error: 'El servicio de IA respondió: ' + r.error });
     }
     const img = r.img;

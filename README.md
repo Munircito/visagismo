@@ -62,3 +62,8 @@ Desde el perfil de un cliente, cualquier miembro del equipo puede crear su **acc
 El cliente entra con esa cuenta y solo ve **sus** análisis, fotos y cortes probados: la base de datos (reglas RLS en
 `supabase_clientes.sql`) le impide leer los de otros clientes. No puede crear análisis ni usar el probador.
 La cuenta queda ligada al nombre del cliente tal como está en el historial.
+
+### Respaldo con Gemini (opcional)
+Si se acaba el cupo gratis de Cloudflare, `api/probar.js` intenta con Gemini cuando existe la variable
+`GEMINI_API_KEY` en Vercel (modelo por defecto `gemini-2.5-flash-image`, cambiable con `GEMINI_IMAGE_MODEL`).
+Con Google AI Pro se pueden usar los créditos mensuales de Google Cloud para pagar esas imágenes.
