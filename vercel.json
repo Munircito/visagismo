@@ -56,6 +56,15 @@
           "value": "no-store"
         }
       ]
+    },
+    {
+      "source": "/gradio-rest.mjs",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
     }
   ],
   "functions": {
@@ -67,6 +76,9 @@
     },
     "api/registro.js": {
       "maxDuration": 15
+    },
+    "api/qwen.js": {
+      "maxDuration": 60
     }
   }
 }

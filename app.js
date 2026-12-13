@@ -696,7 +696,7 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v30';
+const VERSION_APP = 'v31';
 const ocupado = () => !$('#p-nuevo').hidden && Object.keys(cur.src).length > 0 || !$('#p-probador').hidden || !$('#camara').hidden;
 function versionNueva(v) {
   let intentada = null; try { intentada = sessionStorage.getItem('vis-recarga'); } catch (e) { /* nada */ }
@@ -1076,34 +1076,37 @@ async function fotoParaIA(lado = 496) {
 // ---------- Respaldo gratis: Qwen-Image-Edit (Apache 2.0) en demos públicas de Hugging Face ----------
 // Lo pide el propio celular, así que usa el cupo gratis de GPU de ese celular (unas 2-3 pruebas al día),
 // no el de la barbería. Se usa solo cuando el servidor se quedó sin cupo o falló.
-const ESPACIOS_QWEN = ['multimodalart/Qwen-Image-Edit-Fast', 'Qwen/Qwen-Image-Edit'];
-let gradioMod = null;
+let gradioRest = null;
 async function qwenGratis(descripcion, avance) {
-  gradioMod = gradioMod || await import('https://cdn.jsdelivr.net/npm/@gradio/client@1/dist/index.min.js');
-  const { Client } = gradioMod, archivo = gradioMod.handle_file || (x => x);
+  gradioRest = gradioRest || await import('./gradio-rest.mjs');
+  const { ESPACIOS_QWEN, editarConGradio, textoQwen } = gradioRest;
   const { imagen } = await fotoParaIA(768);
   const foto = await (await fetch('data:image/jpeg;base64,' + imagen)).blob();
-  const texto = `Change only the hairstyle to: ${descripcion}. Keep exactly the same person: same face, identity, eyes, nose, mouth, skin, expression, ears, clothing, background, lighting and framing. Do not add a beard, mustache or any facial hair. Realistic natural hair with real texture, photorealistic, no text.`;
-  let ultimo = null;
+  const errores = [];
+  // 1) Directo desde el celular (usa el cupo gratis de GPU de este celular)
   for (const espacio of ESPACIOS_QWEN) {
     try {
-      avance(`Probando con Qwen (gratis)…`);
-      const app = await Client.connect(espacio);
-      const r = await app.predict('/infer', [archivo(foto), texto, 0, true, 1, 8, false]);
-      const out = r && r.data && r.data[0];
-      const url = out && (out.url || (typeof out === 'string' ? out : null));
-      if (!url) throw new Error('Qwen no devolvió imagen');
+      avance('Probando con Qwen (gratis)…');
+      const url = await editarConGradio(espacio, foto, textoQwen(descripcion));
       const blob = await (await fetch(url)).blob();
-      rastrear('ia_gratis', 'Qwen · ' + espacio.split('/')[0]);
+      rastrear('ia_gratis', 'Qwen (celular) · ' + new URL(espacio.host).hostname.split('.')[0]);
       return blob;
     } catch (e) {
-      ultimo = e; console.warn('Qwen', espacio, e);
-      if (/quota|exceeded|limit/i.test(String(e && (e.message || e)))) break;   // sin cupo en este celular: no insistir
+      errores.push(e.message); console.warn('Qwen', espacio.host, e);
+      if (e.cupo) break;
     }
   }
-  const msg = String(ultimo && (ultimo.message || ultimo.title || JSON.stringify(ultimo)) || '');
-  rastrear('ia_gratis', ('Qwen falló: ' + msg).slice(0, 118));
-  throw new Error(/quota|exceeded|limit/i.test(msg) ? 'Se acabaron las pruebas gratis de hoy (también las de respaldo en este celular). Vuelven a las 21:00.' : 'No se pudo generar el corte con el respaldo gratis. Intenta de nuevo más tarde.');
+  rastrear('ia_gratis', ('Qwen celular falló: ' + errores.join(' | ')).slice(0, 118));
+  // 2) Desde el servidor (por si el celular no puede conectarse directo)
+  try {
+    avance('Probando con Qwen desde el servidor…');
+    const j = await Nube.api('/api/qwen', { imagen, corte: descripcion });
+    return await (await fetch('data:image/jpeg;base64,' + j.imagen)).blob();
+  } catch (e) {
+    throw new Error(e.status === 429 || errores.some(x => /cupo|quota|GPU/i.test(x))
+      ? 'Se acabaron las pruebas gratis de hoy (también las de respaldo). Vuelven a las 21:00.'
+      : 'No se pudo generar el corte con el respaldo gratis. Intenta de nuevo más tarde.');
+  }
 }
 
 // ---------- Mantener la cara original ----------
