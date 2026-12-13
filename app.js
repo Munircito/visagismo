@@ -1,7 +1,7 @@
 // Estudio Dueik — interfaz, cámara en vivo, MediaPipe en el celular y almacenamiento local.
 import {
   VISTAS, OPC, CLASE, plantilla, grosorPelo, medir, fichaTexto, FACE, SKULL,
-  frontalDesde, perfilDesde, cenitalDesde, mascara, region, CORTES, sugerenciasCorte, recRostro, recCraneo,
+  frontalDesde, perfilDesde, cenitalDesde, mascara, region, sentidoPerfil, plantillaPerfil, CORTES, sugerenciasCorte, recRostro, recCraneo,
 } from './medidas.js';
 import * as Nube from './sync.js';
 
@@ -119,14 +119,39 @@ async function detectar(v, src) {
   const clases = clasesDe(mp, cv);
   const cab = mascara(clases, w, h, [CLASE.PELO, CLASE.PIEL_CARA]);
   if (v === 'perfil') {
-    const r = mp.pose.detect(cv), L = r.landmarks && r.landmarks[0];
-    if (!L) return null;
-    const P = i => [L[i].x * w, L[i].y * h], vis = i => L[i].visibility ?? 1;
-    const oreja = vis(7) >= vis(8) ? P(7) : P(8), nariz = P(0);
-    const ojoY = (P(2)[1] + P(5)[1]) / 2, bocaY = (P(9)[1] + P(10)[1]) / 2;
-    const puntos = perfilDesde(region(cab, w, h, nariz[0], nariz[1]), w, h, ojoY, bocaY, nariz, oreja);
-    const avisos = Math.abs(nariz[0] - oreja[0]) < (bocaY - ojoY) * 1.2 ? ['La foto no parece un perfil a 90°: revisa los puntos.'] : [];
-    return puntos && { puntos, avisos };
+    // El lado hacia el que mira se decide solo: pose (nariz delante de las orejas) + máscara (cara delante del pelo).
+    // Así funciona igual con perfil derecho, izquierdo o selfie en espejo.
+    let L = null;
+    try { const r = mp.pose.detect(cv); L = r.landmarks && r.landmarks[0]; } catch (e) { console.warn(e); }
+    const P = i => [L[i].x * w, L[i].y * h];
+    const semilla = L ? P(0) : [w / 2, h * 0.4];
+    const cabeza = region(cab, w, h, semilla[0], semilla[1]);
+    const sm = sentidoPerfil(clases, cabeza, w, h, CLASE);
+    let ojoY, bocaY, nariz, voto = sm.s, avisos = [];
+    if (L) {
+      nariz = P(0); ojoY = (P(2)[1] + P(5)[1]) / 2; bocaY = (P(9)[1] + P(10)[1]) / 2;
+      const orejasX = (P(7)[0] + P(8)[0]) / 2, d = Math.max(4, bocaY - ojoY), dx = orejasX - nariz[0];
+      if (Math.abs(dx) > d * 0.3) voto += 2 * Math.sign(dx);
+      if (Math.abs(dx) < d * 1.2) avisos.push('La foto no parece un perfil a 90°: revisa los puntos.');
+    } else if (sm.cara) {
+      // Sin pose (selfie muy cerca): ojos, boca y nariz estimados desde la cara
+      const hc = sm.cara.bot - sm.cara.top;
+      ojoY = sm.cara.top + hc * 0.42; bocaY = sm.cara.top + hc * 0.8;
+      nariz = [voto >= 0 ? 0 : w, sm.cara.top + hc * 0.62];
+    }
+    const miraIzq = voto >= 0;
+    const lado = miraIzq ? 'izquierda' : 'derecha';
+    if (ojoY != null) {
+      if (!L) {   // punta de la nariz: el punto de la cara más adelante a esa altura
+        const y = Math.round(nariz[1]); let mejor = null;
+        for (let x = 0; x < w; x++) if (cabeza[y * w + x]) { if (miraIzq) { mejor = x; break; } mejor = x; }
+        if (mejor != null) nariz = [mejor, y];
+      }
+      const oreja = [nariz[0] + (miraIzq ? 1 : -1) * w * 0.2, nariz[1]];
+      const puntos = perfilDesde(cabeza, w, h, ojoY, bocaY, nariz, oreja);
+      if (puntos) return { puntos, avisos: avisos.length ? avisos : [`Perfil mirando a la ${lado}. Revisa los puntos si algo no calza.`] };
+    }
+    return { puntos: plantillaPerfil(w, h, miraIzq), avisos: [`No se encontraron los puntos solos (perfil mirando a la ${lado}). Ajústalos tocando cada uno.`], manual: true };
   }
   const reg = region(cab, w, h, w / 2, h / 2);
   if (reg.reduce((a, b) => a + b, 0) < .03 * w * h) return null;
@@ -243,6 +268,7 @@ async function ponerFoto(v, fuente) {
     if (!r) throw new Error('sin detección');
     cur.puntos[v] = { ...r.puntos, w: c.width, h: c.height };
     if (v === 'frontal') cur.comp = r.comp;
+    if (r.manual) editando[v] = true;
     ms.textContent = (r.avisos || []).join(' ') || 'Puntos detectados. Revísalos con Ajustar puntos si algo no calza.';
   } catch (e) {
     console.warn(e);
@@ -601,7 +627,7 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v17';
+const VERSION_APP = 'v18';
 if ('serviceWorker' in navigator) {
   const habiaControl = !!navigator.serviceWorker.controller;
   let recargando = false;

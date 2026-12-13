@@ -264,6 +264,27 @@ export function frontalDesde(lm, clases, w, h) {
   return { puntos: normalizar({ hair, gl, sn, me, ftL, ftR, zyL, zyR, goL, goR, euL, euR }, w, h), comp: componentes(lm), avisos };
 }
 
+// Hacia dónde mira un perfil según la máscara: la piel de la cara queda adelante y el pelo atrás.
+// Devuelve +1 (mira a la izquierda de la foto), -1 (mira a la derecha) o 0 (no se sabe), y datos de la cara.
+export function sentidoPerfil(clases, cab, w, h, CL) {
+  let sp = 0, np = 0, sc = 0, nc = 0, top = h, bot = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x; if (!cab[i]) continue;
+    if (clases[i] === CL.PELO) { sp += x; np++; }
+    else if (clases[i] === CL.PIEL_CARA) { sc += x; nc++; if (y < top) top = y; if (y > bot) bot = y; }
+  }
+  if (nc < 200) return { s: 0 };
+  const cara = { top, bot };
+  if (np < 150) return { s: 0, cara };
+  const dx = sp / np - sc / nc, ancho = Math.sqrt(nc);
+  return { s: Math.abs(dx) < ancho * 0.08 ? 0 : dx > 0 ? 1 : -1, cara };
+}
+// Plantilla del perfil mirando hacia el lado indicado
+export function plantillaPerfil(w, h, miraIzq) {
+  const t = plantilla('perfil', w, h);
+  if (!miraIzq) for (const k in t.p) t.p[k] = [1 - t.p[k][0], t.p[k][1]];
+  return t;
+}
 export function perfilDesde(cab, w, h, ojoY, bocaY, nariz, oreja) {
   const miraIzq = nariz[0] < oreja[0], d = bocaY - ojoY;
   if (d <= 4) return null;
