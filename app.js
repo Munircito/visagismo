@@ -186,6 +186,8 @@ function nuevo(quien = 'barbero') {
 
 // ===================== Navegación =====================
 function ir(p) {
+  const bv = document.getElementById('banda-version');
+  if (bv && !bv.hidden && (p === 'historial' || p === 'cuenta')) setTimeout(revisarVersion, 300);   // al salir del probador o de las fotos, se actualiza sola
   ['historial', 'nuevo', 'ficha', 'probador', 'cuenta', 'cliente'].forEach(x => { $('#p-' + x).hidden = x !== p; });
   $('#t-cuenta').classList.toggle('on', p === 'cuenta');
   $('#t-historial').classList.toggle('on', p === 'historial');
@@ -694,17 +696,34 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v29';
+const VERSION_APP = 'v30';
+const ocupado = () => !$('#p-nuevo').hidden && Object.keys(cur.src).length > 0 || !$('#p-probador').hidden || !$('#camara').hidden;
+function versionNueva(v) {
+  let intentada = null; try { intentada = sessionStorage.getItem('vis-recarga'); } catch (e) { /* nada */ }
+  if (!ocupado() && intentada !== v) { try { sessionStorage.setItem('vis-recarga', v); } catch (e) { /* nada */ } location.reload(); return; }
+  let b = document.getElementById('banda-version');
+  if (!b) {
+    b = document.createElement('div'); b.id = 'banda-version'; b.className = 'banda';
+    b.innerHTML = '<span>Hay una versión nueva de la app.</span><button class="pri" type="button">Actualizar</button>';
+    b.querySelector('button').addEventListener('click', () => location.reload());
+    document.body.appendChild(b);
+  }
+  b.hidden = false;
+}
+// Compara la versión publicada (en sw.js, archivo chico y sin caché) con la que está corriendo
+async function revisarVersion() {
+  if (!navigator.onLine) return;
+  try {
+    const t = await (await fetch('/sw.js?v=' + Date.now(), { cache: 'no-store' })).text();
+    const v = (t.match(/VERSION = '([^']+)'/) || [])[1];
+    if (v && v !== VERSION_APP) versionNueva(v);
+  } catch (e) { /* sin red */ }
+}
+setTimeout(revisarVersion, 4000);
+setInterval(revisarVersion, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarVersion(); });
+addEventListener('pageshow', e => { if (e.persisted) revisarVersion(); });
 if ('serviceWorker' in navigator) {
-  const habiaControl = !!navigator.serviceWorker.controller;
-  let recargando = false;
-  const ocupado = () => !$('#p-nuevo').hidden && Object.keys(cur.src).length > 0 || !$('#p-probador').hidden || !$('#camara').hidden;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!habiaControl || recargando) return;
-    if (!ocupado()) { recargando = true; location.reload(); return; }
-    avisar('Hay una versión nueva. Se aplicará al terminar.');
-    const t = setInterval(() => { if (!ocupado()) { clearInterval(t); recargando = true; location.reload(); } }, 5000);
-  });
   navigator.serviceWorker.register('/sw.js').then(reg => {
     setInterval(() => reg.update().catch(() => {}), 5 * 60 * 1000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
