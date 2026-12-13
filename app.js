@@ -601,7 +601,7 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v15';
+const VERSION_APP = 'v16';
 if ('serviceWorker' in navigator) {
   const habiaControl = !!navigator.serviceWorker.controller;
   let recargando = false;
@@ -648,8 +648,11 @@ function formLogin(dest) {
   const f = dest.querySelector('form'), msg = dest.querySelector('.msg');
   f.addEventListener('submit', async e => {
     e.preventDefault(); msg.textContent = 'Entrando…';
+    const boton = f.querySelector('button'); boton.disabled = true;
+    const lento = setTimeout(() => { msg.textContent = 'Está tardando más de lo normal… revisa tu internet. Si sigue así, recarga la página.'; }, 12000);
     try { await Nube.entrar(f.mail.value.trim(), f.clave.value); await alEntrar(); }
     catch (err) { msg.textContent = err.message; }
+    clearTimeout(lento); boton.disabled = false;
   });
   dest.querySelector('.olvido').addEventListener('click', async () => {
     const mail = f.mail.value.trim();
@@ -664,7 +667,9 @@ function aplicarModo() {
   $('#titulo-hist').textContent = esCliente() ? 'Mi perfil' : 'Clientes';
   if (esCliente() && !$('#p-nuevo').hidden) ir('historial');
 }
-async function alEntrar() {
+let entrandoP = null;
+function alEntrar() { if (!entrandoP) entrandoP = alEntrarReal().finally(() => { entrandoP = null; }); return entrandoP; }
+async function alEntrarReal() {
   usuarioNube = await Nube.usuario();
   try { perfil = await Nube.miPerfil(); } catch (e) { perfil = null; }
   errorSync = '';

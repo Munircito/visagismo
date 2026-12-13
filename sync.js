@@ -24,7 +24,8 @@ export async function usuario() {
 }
 export async function alCambiarSesion(fn) {
   const c = await cliente(); if (!c) return;
-  c.auth.onAuthStateChange((evento, s) => fn(s ? s.user : null, evento));
+  // Importante: no llamar a Supabase dentro del aviso (bloquea el inicio de sesión). Se difiere al siguiente ciclo.
+  c.auth.onAuthStateChange((evento, s) => { setTimeout(() => fn(s ? s.user : null, evento), 0); });
 }
 export async function recuperarClave(email) {
   const c = await cliente();
