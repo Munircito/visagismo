@@ -34,6 +34,16 @@ export async function registrar(nombre, email, clave, web = '') {
   if (!r.ok) throw new Error(j.error || 'No se pudo crear la cuenta.');
   await entrar(email, clave);
 }
+// Estadísticas: registrar un evento (visitas, clics, etc.) y leer el panel (solo super/admin)
+export async function evento(tipo, extra = {}) {
+  try { const c = await cliente(); if (!c) return; await c.from('eventos').insert({ tipo, ...extra }); } catch (e) { /* no molestar */ }
+}
+export async function panel(dias) {
+  const c = await cliente(); if (!c) throw new Error('Sin conexión');
+  const { data, error } = await c.rpc('panel', { dias });
+  if (error) throw new Error(traducir(error.message));
+  return data;
+}
 export async function recuperarClave(email) {
   const c = await cliente();
   const { error } = await c.auth.resetPasswordForEmail(email, { redirectTo: location.origin });

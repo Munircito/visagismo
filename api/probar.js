@@ -1,7 +1,7 @@
 // Probador de cortes: edita la foto del cliente con FLUX.2 [klein] en Cloudflare Workers AI.
 // Gratis: el plan Free de Cloudflare da 10.000 neuronas al día y al agotarse se corta (no cobra).
 // Las claves viven solo en el servidor: CF_ACCOUNT_ID y CF_API_TOKEN (variables de Vercel).
-const { responder, miembro, leerJSON } = require('./_comun');
+const { responder, miembro, leerJSON, sb } = require('./_comun');
 
 const MODELO = process.env.CF_IMAGE_MODEL || '@cf/black-forest-labs/flux-2-klein-4b';
 const MODELO_PRO = process.env.CF_IMAGE_MODEL_PRO || '@cf/black-forest-labs/flux-2-klein-9b';
@@ -37,6 +37,10 @@ async function generarGemini(texto, imagen) {
   if (r.ok && p) return { img: (p.inlineData || p.inline_data).data };
   const msg = (j.error && j.error.message) || (r.ok ? 'Gemini no devolvió imagen' : 'HTTP ' + r.status);
   return { error: msg, cupo: r.status === 429 || /quota|exhaust|billing|limit/i.test(msg) };
+}
+
+async function registrarIA(tipo, detalle) {   // estadística para el panel; nunca bloquea la respuesta si falla
+  try { await sb('/rest/v1/eventos', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ tipo, detalle, usuario: null }) }); } catch (e) { /* nada */ }
 }
 
 async function generar(cuenta, token, modelo, texto, imagen, w, h) {
@@ -84,10 +88,12 @@ module.exports = async (req, res) => {
       else { console.error('Gemini:', r3.error); r = { ...r, error: r.error + ' · Gemini: ' + r3.error, cupo: r.cupo && r3.cupo }; }
     }
     if (!r.img) {
+      await registrarIA('ia_error', r.cupo ? 'sin cupo' : String(r.error || '').slice(0, 100));
       if (r.cupo) return responder(res, 429, { error: 'Se acabaron las pruebas gratis de hoy. Vuelven a las 21:00 (hora de Chile).' });
       return responder(res, 502, { error: 'El servicio de IA respondió: ' + r.error });
     }
     const img = r.img;
+    await registrarIA('ia', aviso && /Gemini/.test(aviso) ? 'gemini' : aviso ? 'rápida (respaldo)' : pro ? 'alta calidad' : 'rápida');
     return responder(res, 200, { imagen: img, tipo: 'image/jpeg', aviso });
   } catch (e) {
     return responder(res, e.status || 500, { error: e.message || 'Error' });

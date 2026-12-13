@@ -466,8 +466,8 @@ function mostrarFicha() {
     catch (err) { if (err.name !== 'AbortError') { try { await navigator.clipboard.writeText(txt); e.target.textContent = 'Copiada'; } catch (x) { /* nada */ } } }
   });
   if ($('#btn-borrar')) $('#btn-borrar').addEventListener('click', borrar);
-  $('#btn-pdf').addEventListener('click', () => { document.body.classList.add('imprimiendo'); setTimeout(() => { window.print(); }, 50); });
-  $('#btn-html').addEventListener('click', () => descargarHTML(nombre).catch(mostrarError));
+  $('#btn-pdf').addEventListener('click', () => { rastrear('ficha_pdf'); document.body.classList.add('imprimiendo'); setTimeout(() => { window.print(); }, 50); });
+  $('#btn-html').addEventListener('click', () => { rastrear('ficha_html'); descargarHTML(nombre).catch(mostrarError); });
   if ($('#f-cta')) {
     $('#f-cta').addEventListener('submit', async e => {
       e.preventDefault(); const f = e.target, m = $('#m-cta'), bt = f.querySelector('button'); bt.disabled = true;
@@ -476,6 +476,7 @@ function mostrarFicha() {
         if (!$('#nombre').value.trim()) $('#nombre').value = f.nombre.value.trim();
         await guardar();
         await Nube.registrar(f.nombre.value.trim(), f.mail.value.trim(), f.clave.value, f.web.value);
+        rastrear('registro', 'al terminar la ficha');
         await alEntrar();
         avisar('¡Cuenta creada! Tu análisis quedó guardado en tu cuenta.');
         mostrarFicha();
@@ -512,6 +513,7 @@ body{padding:20px 16px 40px;max-width:760px;margin:0 auto}.exportado-cab{display
 async function guardar() {
   const m = $('#msg-ficha'), b = $('#btn-guardar'); b.disabled = true;
   try {
+    if (!cur.id) rastrear('analisis', $('#nombre').value.trim() ? 'con nombre' : '');
     const id = cur.id || ('a' + Date.now());
     const prev = registros.find(r => r.id === id) || {};
     const reg = {
@@ -688,10 +690,11 @@ const esInstalada = () => matchMedia('(display-mode: standalone)').matches || na
 async function instalarApp() {
   if (!avisoInstalar) return false;
   avisoInstalar.prompt(); const r = await avisoInstalar.userChoice; avisoInstalar = null;
+  if (r && r.outcome === 'accepted') rastrear('instalar');
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v24';
+const VERSION_APP = 'v25';
 if ('serviceWorker' in navigator) {
   const habiaControl = !!navigator.serviceWorker.controller;
   let recargando = false;
@@ -714,7 +717,7 @@ if ('serviceWorker' in navigator) {
   const mostrarBanda = !instalada && leer('vis-banda') !== 'no';
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); avisoInstalar = e; if (mostrarBanda) banda.hidden = false; });
   if (avisoInstalar && mostrarBanda) banda.hidden = false;
-  addEventListener('appinstalled', () => { avisoInstalar = null; banda.hidden = true; });
+  addEventListener('appinstalled', () => { avisoInstalar = null; banda.hidden = true; rastrear('instalada'); });
   if (mostrarBanda && esIOS()) { $('#txt-instalar').textContent = 'Para instalar: toca Compartir y luego "Agregar a inicio".'; btn.hidden = true; banda.hidden = false; }
   btn.addEventListener('click', async () => { if (await instalarApp()) banda.hidden = true; });
   $('#btn-cerrar-inst').addEventListener('click', () => { banda.hidden = true; try { localStorage.setItem('vis-banda', 'no'); } catch (e) { /* nada */ } });
@@ -757,8 +760,8 @@ function formLogin(dest, modo) {
     msg.textContent = modo === 'crear' ? 'Creando tu cuenta…' : 'Entrando…';
     const lento = setTimeout(() => { msg.textContent = 'Está tardando más de lo normal… revisa tu internet. Si sigue así, recarga la página.'; }, 12000);
     try {
-      if (modo === 'crear') await Nube.registrar(f.nombre.value.trim(), f.mail.value.trim(), f.clave.value, f.web.value);
-      else await Nube.entrar(f.mail.value.trim(), f.clave.value);
+      if (modo === 'crear') { await Nube.registrar(f.nombre.value.trim(), f.mail.value.trim(), f.clave.value, f.web.value); rastrear('registro', 'inicio'); }
+      else { await Nube.entrar(f.mail.value.trim(), f.clave.value); rastrear('login'); }
       await alEntrar();
       if (modo === 'crear') avisar('¡Cuenta creada! Tus análisis quedan guardados en tu cuenta.');
     } catch (err) { msg.textContent = err.message; }
@@ -894,6 +897,8 @@ async function pintarCuenta() {
       } catch (err) { mm.textContent = err.message; }
     });
     pintarEquipo();
+    c.insertAdjacentHTML('beforeend', '<div class="card" id="panel"></div>');
+    pintarPanel();
   }
 }
 
@@ -1230,7 +1235,7 @@ function mostrarProbador() {
         <div class="pv-flot" id="acc-prueba" hidden><button type="button" id="b-original">Original</button><button type="button" class="pri" id="b-guardar-prueba">Guardar</button></div>
       </div>
       <div class="pv-barra">
-        <p class="msg" id="msg-probador" aria-live="polite">${esc($('#nombre').value.trim())} · ${mujer ? 'mujer' : 'hombre'} · ${esc(r.forma.toLowerCase())}</p>
+        <p class="msg" id="msg-probador" aria-live="polite">${esc($('#nombre').value.trim())} · ${{ hombre: 'hombre', mujer: 'mujer' }[cur.pelo.sexo] || 'sin sexo indicado'} · ${esc(r.forma.toLowerCase())}</p>
         <button type="button" class="sw" id="sw-calidad" role="switch" aria-checked="${pro}" aria-label="Alta calidad de la IA"><span id="sw-txt">${pro ? 'Alta calidad' : 'Baja calidad'}</span><span class="riel"></span></button>
       </div>
       <div class="pv-tabs" role="tablist">
@@ -1314,7 +1319,7 @@ function mostrarProbador() {
     try {
       const hex = COLORES.find(c => c[0] === k)[2];
       const blob = await teñir(origen, hex);
-      pruebas[id] = blob; mostrar(id, blob);
+      pruebas[id] = blob; mostrar(id, blob); rastrear('color', k);
     } catch (err) { $('#msg-probador').textContent = err.message || 'No se pudo cambiar el color.'; marcarColor('natural'); }
     $('#cargando').hidden = true; bloquear(false);
   };
@@ -1380,7 +1385,7 @@ $('#b-compartir-app').addEventListener('click', () => {
       if (!esIOS()) $('#op-ios').innerHTML = '<b>En Android (Chrome):</b><ol><li>Toca los <b>⋮</b> arriba a la derecha.</li><li>Baja hasta el final del menú y toca <b>Instalar y crear acceso directo</b> (en versiones antiguas: <b>Agregar a la pantalla principal</b>).</li><li>Elige <b>Instalar</b>.</li></ol><small>Si tu Chrome no muestra esa opción: usa la app un minuto (toca un par de botones), recarga la página y vuelve a tocar <b>Añadir como aplicación</b>. Chrome habilita la instalación directa después de un rato de uso. También puedes actualizar Chrome desde Play Store.</small>';
     });
     $('#op-enlace').addEventListener('click', async () => {
-      const url = location.origin + '/';
+      const url = location.origin + '/?ref=compartido'; rastrear('compartir_app');
       const texto = 'Estudio Dueik: visagismo, análisis de rostro y probador de cortes con IA. Ábrelo y agrégalo a tu pantalla de inicio (en iPhone: Safari → Compartir → Agregar a inicio).';
       try { if (navigator.share) { await navigator.share({ title: 'Estudio Dueik', text: texto, url }); h.hidden = true; return; } }
       catch (e) { if (e && e.name === 'AbortError') return; }
@@ -1393,7 +1398,7 @@ $('#b-compartir-app').addEventListener('click', () => {
   h.hidden = false;
 });
 async function copiarEnlace() {
-  const url = location.origin + '/';
+  const url = location.origin + '/?ref=compartido'; rastrear('compartir_app');
   try { await navigator.clipboard.writeText(url); avisar('Enlace copiado: ' + url); }
   catch (_) { prompt('Copia este enlace:', url); }
 }
@@ -1401,6 +1406,105 @@ function avisar(txt) {
   let t = document.getElementById('toast-ok');
   if (!t) { t = document.createElement('div'); t.id = 'toast-ok'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
   t.textContent = txt; t.hidden = false; clearTimeout(t._t); t._t = setTimeout(() => { t.hidden = true; }, 2600);
+}
+
+// ===================== Estadísticas (visitas y clics) =====================
+function leerLS(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function ponerLS(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* nada */ } }
+function visitante() {
+  let id = leerLS('vis-id');
+  if (!id) { id = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)).slice(0, 36); ponerLS('vis-id', id); }
+  return id;
+}
+function origenVisita() {
+  let o = null; try { o = sessionStorage.getItem('vis-origen'); } catch (e) { /* nada */ }
+  if (o) return o;
+  const q = new URLSearchParams(location.search), ua = navigator.userAgent;
+  const ref = (q.get('ref') || q.get('utm_source') || '').toLowerCase().slice(0, 40);
+  let host = ''; try { host = document.referrer ? new URL(document.referrer).hostname : ''; } catch (e) { /* nada */ }
+  if (host === location.hostname) host = '';
+  o = ref ? ref
+    : /instagram/i.test(ua) || /instagram/.test(host) ? 'instagram'
+    : /FBAN|FBAV|FB_IAB/.test(ua) || /facebook|fb\.com/.test(host) ? 'facebook'
+    : /tiktok|musical_ly|BytedanceWebview/i.test(ua) || /tiktok/.test(host) ? 'tiktok'
+    : /whatsapp/.test(host) ? 'whatsapp'
+    : /google\./.test(host) ? 'google'
+    : host ? host.replace(/^www\./, '').slice(0, 40)
+    : esInstalada() ? 'app instalada' : 'directo (WhatsApp, link copiado o escrito)';
+  try { sessionStorage.setItem('vis-origen', o); } catch (e) { /* nada */ }
+  return o;
+}
+const dispositivo = () => { const ua = navigator.userAgent; return /iPhone|iPod/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(ua) ? 'Android' : 'Computador'; };
+function rastrear(tipo, detalle = '') {
+  if (!Nube.configurada()) return;
+  Nube.evento(tipo, { sesion: visitante(), origen: origenVisita(), dispositivo: dispositivo(), detalle: String(detalle || '').slice(0, 120) || null });
+}
+(function contarVisita() {
+  let ya = null; try { ya = sessionStorage.getItem('vis-visita'); } catch (e) { /* nada */ }
+  if (ya) return;
+  setTimeout(() => {
+    try { if (sessionStorage.getItem('vis-visita')) return; sessionStorage.setItem('vis-visita', '1'); } catch (e) { /* nada */ }
+    rastrear('visita', location.pathname + (location.search ? location.search.slice(0, 60) : ''));
+  }, 1500);
+})();
+
+// ===================== Panel (dashboard) para super y admin =====================
+const NOMBRE_EVENTO = { visita: 'Visitas', registro: 'Cuentas creadas', login: 'Inicios de sesión', analisis: 'Análisis hechos', instalar: 'Instalaciones (botón)', instalada: 'Instalaciones', compartir_app: 'Veces compartido', ficha_pdf: 'Fichas PDF', ficha_html: 'Fichas HTML', color: 'Colores probados', ia: 'Cortes con IA', ia_error: 'Errores de IA' };
+let diasPanel = 30;
+function barrasLista(pares, total) {
+  const max = Math.max(1, ...pares.map(p => p[1]));
+  return pares.length ? pares.map(([k, v, extra]) => `<div class="pf"><span>${esc(k)}</span><div class="bar"><i style="width:${Math.max(3, v / max * 100)}%"></i></div><b>${v}${extra ? `<small> ${extra}</small>` : ''}</b></div>`).join('')
+    : '<p class="ayuda" style="margin:0">Sin datos en este periodo.</p>';
+}
+function contar(lista, f) { const m = {}; lista.forEach(x => { const k = f(x); if (k) m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]); }
+async function pintarPanel() {
+  const cont = $('#panel'); if (!cont) return;
+  cont.innerHTML = `<div class="cab"><h3 style="font-size:19px;margin:0">Panel de Estudio Dueik</h3></div>
+    <div class="seg mini" id="seg-panel" style="margin:10px 0">${[7, 30, 90].map(d => `<button type="button" data-dias="${d}" aria-pressed="${diasPanel === d}">${d} días</button>`).join('')}</div>
+    <div id="panel-cuerpo"><p class="msg">Cargando…</p></div>`;
+  cont.querySelectorAll('[data-dias]').forEach(b => b.addEventListener('click', () => { diasPanel = Number(b.dataset.dias); pintarPanel(); }));
+  let d, equipo = [];
+  try { [d, equipo] = await Promise.all([Nube.panel(diasPanel), Nube.equipo().catch(() => [])]); }
+  catch (e) { $('#panel-cuerpo').innerHTML = `<p class="msg">${esc(e.message)}</p>`; return; }
+  const t = d.totales || {}, n = k => t[k] || 0;
+  // Visitas por día
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const dias = [...Array(diasPanel)].map((_, i) => { const x = new Date(hoy); x.setDate(x.getDate() - (diasPanel - 1 - i)); return x.toLocaleDateString('sv-SE'); });
+  const visDia = Object.fromEntries(dias.map(x => [x, 0]));
+  (d.por_dia || []).forEach(r => { if (r.tipo === 'visita' && r.dia in visDia) visDia[r.dia] = r.n; });
+  const vals = dias.map(x => visDia[x]), maxV = Math.max(1, ...vals), W = 320, H = 110, bw = W / vals.length;
+  const grafico = `<svg viewBox="0 0 ${W} ${H + 16}" class="graf" role="img" aria-label="Visitas por día">
+    ${vals.map((v, i) => `<rect x="${(i * bw + bw * 0.15).toFixed(1)}" y="${(H - v / maxV * H).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${(v / maxV * H).toFixed(1)}" rx="2"><title>${dias[i]}: ${v}</title></rect>`).join('')}
+    <text x="0" y="${H + 13}">${dias[0].slice(5).split('-').reverse().join('/')}</text><text x="${W}" y="${H + 13}" text-anchor="end">hoy</text><text x="${W}" y="10" text-anchor="end">máx ${maxV}</text></svg>`;
+  // Datos de los análisis guardados (todos los clientes)
+  const desde = Date.now() - diasPanel * 864e5;
+  const enPeriodo = registros.filter(r => new Date(r.fecha).getTime() >= desde);
+  const clientesTot = new Set(registros.map(r => claveCliente(r.cliente))).size;
+  const res = r => r.resultado || {};
+  const pruebasIA = contar(registros.flatMap(r => Object.keys({ ...(r.rutas || {}), ...(r.fotos || {}) }).filter(k => k.startsWith('prueba-')).map(k => k.slice(7))), x => nombrePrueba(x)).slice(0, 8);
+  const kpi = (et, v, sub = '') => `<div class="kpi"><small>${et}</small><strong>${v}</strong>${sub ? `<span>${sub}</span>` : ''}</div>`;
+  $('#panel-cuerpo').innerHTML = `
+    <div class="kpis" style="margin-top:0">
+      ${kpi('Visitas', n('visita'), `${d.unicos || 0} personas distintas`)}
+      ${kpi('Cuentas creadas', n('registro'), 'invitados nuevos')}
+      ${kpi('Análisis', enPeriodo.length, `${clientesTot} clientes en total`)}
+      ${kpi('Cortes con IA', n('ia'), n('ia_error') ? `${n('ia_error')} fallidos` : 'sin errores')}
+      ${kpi('Instalaciones', n('instalada') || n('instalar'), 'como app')}
+      ${kpi('Compartido', n('compartir_app'), 'veces')}
+    </div>
+    <h4 class="pt">Visitas por día</h4>${grafico}
+    <h4 class="pt">De dónde llegan</h4>${barrasLista((d.origen || []).map(o => [o.origen, o.n, `· ${o.unicos} pers.`]))}
+    <h4 class="pt">Dispositivos</h4>${barrasLista((d.dispositivo || []).map(o => [o.dispositivo, o.n]))}
+    <h4 class="pt">Clics y acciones</h4>${barrasLista(Object.entries(t).filter(([k]) => k !== 'visita').map(([k, v]) => [NOMBRE_EVENTO[k] || k, v]).sort((a, b) => b[1] - a[1]))}
+    <h4 class="pt">Uso de la IA</h4>${barrasLista((d.ia || []).map(x => [(x.tipo === 'ia_error' ? '✕ ' : '✓ ') + (x.detalle || '—'), x.n]))}
+    <h4 class="pt">Rostros analizados <small>(periodo)</small></h4>${barrasLista(contar(enPeriodo, r => res(r).forma))}
+    <h4 class="pt">Cráneos</h4>${barrasLista(contar(enPeriodo, r => res(r).craneo))}
+    <h4 class="pt">Temperamentos</h4>${barrasLista(contar(enPeriodo, r => res(r).temp && res(r).temp[0]))}
+    <h4 class="pt">Sexo</h4>${barrasLista(contar(enPeriodo, r => ({ hombre: 'Hombre', mujer: 'Mujer', nodecir: 'No dice' })[(r.pelo || {}).sexo || 'hombre']))}
+    <h4 class="pt">Cantidad de pelo</h4>${barrasLista(contar(enPeriodo, r => ({ normal: 'Normal', escaso: 'Escaso', calvo: 'Muy poco' })[(r.pelo || {}).densidad || 'normal']))}
+    <h4 class="pt">Cortes más guardados</h4>${barrasLista(pruebasIA)}
+    <h4 class="pt">Usuarios</h4>${barrasLista(contar(equipo, u => ROL_TXT[u.rol] + (u.activo ? '' : ' (inactivo)')))}
+    <p class="ayuda" style="margin:12px 0 0">Las visitas se cuentan una vez por sesión. "Directo" incluye links abiertos desde WhatsApp, que no informa el origen. Para saber qué publicación trae más gente, comparte el link con <b>?ref=</b>, por ejemplo <code>${esc(location.origin)}/?ref=historia</code>.</p>`;
 }
 
 // ===================== Inicio =====================

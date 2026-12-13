@@ -31,7 +31,7 @@ export function normalizar(px, w, h) {
 
 // ---------------- Pelo seco ----------------
 export const OPC = {
-  sexo: [['hombre', 'Hombre'], ['mujer', 'Mujer']],
+  sexo: [['hombre', 'Hombre'], ['mujer', 'Mujer'], ['nodecir', 'Prefiero no decirlo']],
   deseado: [['corto', 'Corto', 'hasta la oreja'], ['medio', 'Medio', 'mandíbula a hombros'], ['largo', 'Largo', 'bajo los hombros']],
   quien: [['barbero', 'Barbero'], ['yo', 'Yo (Selfie)']],
   largo: [['mojado', 'Mojado o con gorro', '', 0], ['rapado', 'Rapado', '≤1 cm', 0.4], ['corto', 'Corto', '1–3 cm', 1.2], ['medio', 'Medio', '3–7 cm', 2.5], ['largo', 'Largo', '+7 cm', 4]],
@@ -381,7 +381,7 @@ export const TEMP = {
   'Diamante': ['Sanguíneo', 'líneas angulares: energía'], 'Triangular': ['Sanguíneo-colérico', 'base ancha: firmeza'],
 };
 function ajustes(T, perfil, occ, c, sexo, densidad) {
-  const a = [], m = sexo === 'mujer';
+  const a = [], m = sexo === 'mujer' || sexo === 'nodecir';   // sin sexo: consejos sin barba
   if (densidad === 'calvo') a.push(m ? 'Poco pelo: cortes cortos con textura (pixie, bixie) dan más cuerpo; evitar largos lisos que dejan ver el cuero cabelludo.' : 'Muy poco pelo: lo que mejor se ve es asumirlo. Rapado a navaja o buzz cut con degradado se ven limpios y modernos. Evitar dejar largo arriba para tapar: resalta la calvicie. Una barba bien perfilada equilibra el rostro.');
   else if (densidad === 'escaso') a.push(m ? 'Pelo escaso: capas cortas y textura dan volumen; evitar el largo recto y pesado.' : 'Pelo escaso o con entradas: cortes cortos con textura (crop con degradado, buzz) disimulan las entradas. Evitar peinados largos hacia atrás o tapar con mechones.');
   if (T[0] > 36) a.push('Frente amplia: flequillo o textura hacia adelante; evitar peinar todo hacia atrás.');
@@ -419,6 +419,10 @@ export const SKULL_MUJER = {
 // Recomendaciones según sexo: { d, c, b, bt (título de b), x }
 export function recRostro(forma, sexo) {
   const h = FACE[forma]; if (!h) return null;
+  if (sexo === 'nodecir') {
+    const fm = FACE_MUJER[forma];
+    return { d: h.d, c: [...h.c.slice(0, 2), ...fm.c.slice(0, 2)], b: fm.b, bt: 'Peinado', x: [...h.x.slice(0, 2), ...fm.x.slice(0, 1)] };
+  }
   if (sexo !== 'mujer') return { ...h, bt: 'Barba' };
   return { d: h.d, ...FACE_MUJER[forma], bt: 'Peinado' };
 }
@@ -518,6 +522,10 @@ const POR_CRANEO_MUJER = {
 // Devuelve { si: [ids], no: [ids], otros: [ids] } sin repetidos; lo "no" manda sobre lo "sí".
 // Mujer: se filtra por el largo que quiere (si no hay "no" de ese largo, se muestran los de todos los largos).
 export function sugerenciasCorte(r, { sexo = 'hombre', largo = null } = {}) {
+  if (sexo === 'nodecir') {   // sin sexo: lo mejor de ambos catálogos
+    const h = sugerenciasCorte(r, { sexo: 'hombre' }), m = sugerenciasCorte(r, { sexo: 'mujer' });
+    return { si: [...h.si.slice(0, 4), ...m.si.slice(0, 4)], no: [...h.no.slice(0, 3), ...m.no.slice(0, 3)], otros: [...h.otros, ...m.otros] };
+  }
   const mujer = sexo === 'mujer', vacio = { si: [], no: [] };
   const f = (mujer ? POR_FORMA_MUJER : POR_FORMA)[r.forma] || vacio, c = (mujer ? POR_CRANEO_MUJER : POR_CRANEO)[r.craneo] || vacio;
   const delSexo = x => (CORTES[x].g || 'hombre') === (mujer ? 'mujer' : 'hombre');

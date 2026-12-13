@@ -72,3 +72,8 @@ Con Google AI Pro se pueden usar los créditos mensuales de Google Cloud para pa
 Al abrir la app sin sesión aparece "Crear cuenta / Entrar / Probar sin cuenta". El registro (`api/registro.js`)
 crea cuentas con rol `invitado`: solo ven y guardan sus propios análisis (reglas en Supabase). El equipo ve
 todos los análisis de los invitados. La ficha se puede descargar como PDF (imprimir → Guardar como PDF) o HTML.
+
+## Panel (Cuenta → abajo, solo super y admin)
+La app registra eventos anónimos en `public.eventos` (visitas una vez por sesión, origen —Instagram, Facebook,
+TikTok, `?ref=`—, dispositivo, cuentas creadas, instalaciones, compartidos, fichas PDF/HTML, colores, uso de IA).
+La función `public.panel(dias)` los resume; además el panel muestra estadísticas de los análisis guardados.
