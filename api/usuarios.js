@@ -1,8 +1,10 @@
 // Gestión del equipo: crear usuarios, cambiar rol, activar/desactivar, resetear clave, borrar.
-// Solo super y admin. Nadie puede tocar al superusuario salvo él mismo (su clave la cambia desde la app).
+// Equipo: solo super y admin. Cuentas de cliente: cualquier miembro del equipo (también barberos).
+// Nadie puede tocar al superusuario salvo él mismo (su clave la cambia desde la app).
 const { responder, sb, miembro, leerJSON } = require('./_comun');
 
 const ROLES_ASIGNABLES = ['admin', 'barbero'];
+const esJefe = yo => yo.rol === 'super' || yo.rol === 'admin';
 
 async function perfilDe(id) {
   const f = await sb(`/rest/v1/perfiles?id=eq.${encodeURIComponent(id)}&select=id,rol,email`);
@@ -13,7 +15,7 @@ async function perfilDe(id) {
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return responder(res, 405, { error: 'Usa POST' });
   try {
-    const yo = await miembro(req, ['super', 'admin']);
+    const yo = await miembro(req, ['super', 'admin', 'barbero']);
     const b = await leerJSON(req);
     const accion = b.accion;
 
@@ -23,10 +25,13 @@ module.exports = async (req, res) => {
       const rol = String(b.rol || 'barbero');
       const clave = String(b.clave || '');
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return responder(res, 400, { error: 'Correo inválido.' });
-      if (!ROLES_ASIGNABLES.includes(rol)) return responder(res, 400, { error: 'Rol inválido.' });
+      const clienteClave = String(b.cliente_clave || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 120);
+      if (rol === 'cliente') { if (!clienteClave) return responder(res, 400, { error: 'Falta el cliente.' }); }
+      else if (!ROLES_ASIGNABLES.includes(rol)) return responder(res, 400, { error: 'Rol inválido.' });
+      else if (!esJefe(yo)) return responder(res, 403, { error: 'Solo un administrador puede crear usuarios del equipo.' });
       if (clave.length < 8) return responder(res, 400, { error: 'La clave temporal debe tener al menos 8 caracteres.' });
       const u = await sb('/auth/v1/admin/users', { method: 'POST', body: JSON.stringify({ email, password: clave, email_confirm: true, user_metadata: { nombre } }) });
-      await sb('/rest/v1/perfiles', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ id: u.id, email, nombre, rol, activo: true }) });
+      await sb('/rest/v1/perfiles', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ id: u.id, email, nombre, rol, activo: true, cliente_clave: rol === 'cliente' ? clienteClave : null }) });
       return responder(res, 200, { ok: true, id: u.id });
     }
 
@@ -35,6 +40,8 @@ module.exports = async (req, res) => {
     const otro = await perfilDe(id);
     if (otro.rol === 'super') return responder(res, 403, { error: 'El superusuario no se puede modificar desde aquí.' });
     if (id === yo.id && accion !== 'clave') return responder(res, 400, { error: 'No puedes cambiar tu propio rol ni desactivarte.' });
+    if (!esJefe(yo) && otro.rol !== 'cliente') return responder(res, 403, { error: 'No tienes permiso para esto.' });
+    if (accion === 'rol' && otro.rol === 'cliente') return responder(res, 400, { error: 'Una cuenta de cliente no puede pasar al equipo.' });
 
     if (accion === 'rol') {
       if (!ROLES_ASIGNABLES.includes(b.rol)) return responder(res, 400, { error: 'Rol inválido.' });

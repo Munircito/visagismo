@@ -147,7 +147,10 @@ addEventListener('unhandledrejection', e => mostrarError(e.reason));
 
 // ===================== Estado =====================
 let registros = [];
-async function recargar() { registros = (await BD.todos()).filter(r => !r.borrado); }
+async function recargar() {
+  registros = (await BD.todos()).filter(r => !r.borrado);
+  if (esCliente()) registros = registros.filter(r => claveCliente(r.cliente) === perfil.cliente_clave);
+}
 let cur = nuevo();
 const editando = {}, sel = {};
 function nuevo(quien = 'barbero') {
@@ -160,13 +163,14 @@ function ir(p) {
   $('#t-cuenta').classList.toggle('on', p === 'cuenta');
   $('#t-historial').classList.toggle('on', p === 'historial');
   $('#t-nuevo').classList.toggle('on', p === 'nuevo');
-  $('#sub').textContent = { historial: 'Historial', nuevo: 'Fotos y puntos', ficha: 'Ficha', probador: 'Probador', cuenta: 'Cuenta', cliente: 'Cliente' }[p];
+  $('#sub').textContent = { historial: esCliente() ? 'Mi perfil' : 'Historial', nuevo: 'Fotos y puntos', ficha: 'Ficha', probador: 'Probador', cuenta: 'Cuenta', cliente: 'Cliente' }[p];
   window.scrollTo(0, 0);
   if (p === 'nuevo') Object.keys(VISTAS).forEach(dibujar);
 }
 $('#t-historial').addEventListener('click', () => { pintarLista(); ir('historial'); });
 $('#t-cuenta').addEventListener('click', () => { pintarCuenta(); ir('cuenta'); });
 $('#t-nuevo').addEventListener('click', () => {
+  if (esCliente()) return;
   mediapipe().catch(() => {}); // empieza a descargar los modelos mientras se toman las fotos
   if (cur.id || !Object.keys(cur.src).length) { cur = nuevo(cur.pelo.quien); $('#nombre').value = ''; $('#tel').value = ''; pintarPasos(); }
   ir('nuevo');
@@ -374,9 +378,9 @@ function mostrarFicha() {
     <div class="kpi"><small>Temperamento</small><strong>${r.temp[0]}</strong><span>${r.temp[1]}</span></div>
   </div>
   ${r.pelo.cm > 0 ? `<p class="nota">Pelo seco: se descontaron unos ${String(r.pelo.cm).replace('.', ',')} cm por lado. Precisión del cráneo: <b>${r.pelo.conf}</b>.${r.pelo.conf === 'baja' ? ' Para un resultado firme, repetir con el pelo mojado.' : ''}</p>` : ''}
-  <button type="button" class="probar-cta" id="btn-probar"><span class="logo"><i></i></span><span><b>Probar cortes y color</b><small>Cortes recomendados y no recomendados con IA, y cambio de color de pelo</small></span></button>
+  <button type="button" class="probar-cta solo-equipo" id="btn-probar"><span class="logo"><i></i></span><span><b>Probar cortes y color</b><small>Cortes recomendados y no recomendados con IA, y cambio de color de pelo</small></span></button>
   ${(() => { const ps = Object.keys(cur.fotos).filter(k => k.startsWith('prueba-')); return ps.length ? `<h3 class="grupo">Cortes probados</h3><div class="fotos">${ps.map(k => `<figure class="fig-prueba"><img src="${urlFoto(k)}" alt=""><figcaption>${esc(nombrePrueba(k.slice(7)))}</figcaption></figure>`).join('')}</div>` : ''; })()}
-  <div class="acciones">
+  <div class="acciones solo-equipo">
     <button class="pri ancho" id="btn-guardar">${cur.id ? 'Guardar cambios' : 'Guardar en historial'}</button>
     <button id="btn-editar">Editar puntos</button><button id="btn-compartir">Compartir</button>
   </div>
@@ -399,10 +403,10 @@ function mostrarFicha() {
     <tr><td>Frente / pómulos</td><td class="n">${r.fp}</td></tr><tr><td>Mandíbula / pómulos</td><td class="n">${r.mp}</td></tr>
     ${r.ci != null ? `<tr><td>Índice cefálico (${esc(r.fuente)})</td><td class="n">${r.ci}</td></tr>` : ''}</table>
     <p class="ayuda">Índice cefálico: menos de 76 dolicocéfalo, 76 a 80,9 mesocéfalo, 81 o más braquicéfalo. Es una aproximación desde fotos.</p></div>
-  <div class="card gris"><h3 style="font-size:19px;margin-bottom:8px">Notas del barbero</h3>
-    <textarea id="notas" rows="3" placeholder="Corte realizado, número de máquina, preferencias…">${esc(cur.notas)}</textarea></div>
+  ${esCliente() ? (cur.notas ? `<div class="card gris"><h3 style="font-size:19px;margin-bottom:8px">Notas del barbero</h3><p style="margin:0;white-space:pre-wrap">${esc(cur.notas)}</p></div>` : '') : `<div class="card gris"><h3 style="font-size:19px;margin-bottom:8px">Notas del barbero</h3>
+    <textarea id="notas" rows="3" placeholder="Corte realizado, número de máquina, preferencias…">${esc(cur.notas)}</textarea></div>`}
   ${cur.id && puedeBorrar() ? `<button id="btn-borrar" style="width:100%;color:var(--red)">Borrar este análisis</button>` : ''}`;
-  $('#notas').addEventListener('input', e => { cur.notas = e.target.value; });
+  if ($('#notas')) $('#notas').addEventListener('input', e => { cur.notas = e.target.value; });
   $('#btn-editar').addEventListener('click', () => ir('nuevo'));
   if ($('#b-perfil')) $('#b-perfil').addEventListener('click', () => abrirCliente(kCli));
   $('#btn-guardar').addEventListener('click', () => guardar());
@@ -469,6 +473,13 @@ function clientes() {
 }
 const fechaCorta = f => new Date(f).toLocaleDateString('es-CL', { day: '2-digit', month: 'short' });
 function pintarLista() {
+  if (esCliente()) {
+    const mio = clientes()[0];
+    $('#lista').innerHTML = mio ? `<button type="button" class="item" data-cliente="${esc(mio.k)}">${mini(mio.ultima) ? `<img src="${mini(mio.ultima)}" alt="">` : '<span class="ph"></span>'}<span><b>${esc(mio.nombre)}</b><small>Ver mi perfil, mis análisis y mis cortes</small></span><time>Abrir</time></button>`
+      : `<div class="vacio">${sincronizando ? 'Cargando tus análisis…' : 'Aún no tienes análisis guardados. Tu barbero los verá aquí contigo.'}</div>`;
+    $('#lista').querySelectorAll('[data-cliente]').forEach(b => b.addEventListener('click', () => abrirCliente(b.dataset.cliente)));
+    return;
+  }
   const q = $('#buscar').value.trim().toLowerCase();
   const cs = clientes().filter(c => !q || c.k.includes(q) || (c.telefono || '').includes(q));
   $('#clientes-dl').innerHTML = clientes().map(c => `<option value="${esc(c.nombre)}">`).join('');
@@ -499,14 +510,14 @@ function abrirCliente(k) {
   const pruebasTodas = c.visitas.flatMap(v => Object.entries(v.fotos || {}).filter(([kk]) => kk.startsWith('prueba-')).map(([kk, b]) => ({ id: kk.slice(7), b, v })));
   const primera = c.visitas[c.visitas.length - 1];
   $('#p-cliente').innerHTML = `
-    <button type="button" class="volver" id="b-volver-hist">← Clientes</button>
+    <button type="button" class="volver solo-equipo" id="b-volver-hist">← Clientes</button>
     <div class="perfil-cab card">
       ${foto ? `<img class="perfil-foto" src="${urlBlob(foto)}" alt="Foto de ${esc(c.nombre)}">` : '<span class="perfil-foto ph"></span>'}
       <div><h2 class="titulo" style="margin:0 0 4px">${esc(c.nombre)}</h2>
         <p class="ayuda" style="margin:0">${c.visitas.length} ${c.visitas.length === 1 ? 'visita' : 'visitas'} · cliente desde ${esc(fechaCorta(primera.fecha))}</p>
         ${c.telefono ? `<p class="ayuda" style="margin:4px 0 0">${esc(c.telefono)}</p>` : ''}</div>
     </div>
-    <div class="acciones">
+    <div class="acciones solo-equipo">
       <button class="pri ancho" id="b-nueva-visita">Nuevo análisis para ${esc(c.nombre.split(' ')[0])}</button>
       ${wa ? `<a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
       ${c.telefono ? `<a class="btn" href="tel:${esc(c.telefono.replace(/[^\d+]/g, ''))}">Llamar</a>` : ''}
@@ -521,6 +532,7 @@ function abrirCliente(k) {
     ${(fr => fr ? `<div class="card rec"><h3>Cortes que le quedan</h3><ul>${fr.c.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
       <b class="no">Evitar</b><ul>${fr.x.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '')(recRostro(res.forma, r.pelo && r.pelo.sexo))}` : ''}
     ${pruebasTodas.length ? `<h3 class="grupo">Cortes probados</h3><div class="fotos">${pruebasTodas.map(p => `<figure class="fig-prueba"><img src="${urlBlob(p.b)}" alt=""><figcaption>${esc(nombrePrueba(p.id))}</figcaption></figure>`).join('')}</div>` : ''}
+    ${esEquipo() ? `<div class="card gris" id="acceso-cliente"><p class="msg" style="margin:0">Cargando acceso del cliente…</p></div>` : ''}
     <h3 class="grupo">Visitas</h3>
     ${c.visitas.map(v => `<button type="button" class="item" data-visita="${esc(v.id)}">
       ${v.fotos && v.fotos.frontal ? `<img src="${urlBlob(v.fotos.frontal)}" alt="">` : '<span class="ph"></span>'}
@@ -528,6 +540,7 @@ function abrirCliente(k) {
       <small>${esc(v.resultado?.forma || '')}${v.resultado?.craneo ? ' · ' + esc(v.resultado.craneo) : ''}${v.notas ? ' · ' + esc(v.notas.slice(0, 60)) : ''}</small></span>
       <time>Ver ficha</time></button>`).join('')}`;
   $('#b-volver-hist').addEventListener('click', () => { pintarLista(); ir('historial'); });
+  if (esEquipo()) pintarAccesoCliente(c);
   $('#b-nueva-visita').dataset.nombre = c.nombre;
   $('#b-nueva-visita').dataset.tel = c.telefono || '';
   ir('cliente');
@@ -579,25 +592,34 @@ $('#inp-importar').addEventListener('change', async e => {
 });
 
 // ===================== Instalación y modo sin conexión =====================
+let avisoInstalar = null;
+const esIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const esInstalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+async function instalarApp() {
+  if (!avisoInstalar) return false;
+  avisoInstalar.prompt(); const r = await avisoInstalar.userChoice; avisoInstalar = null;
+  return r && r.outcome === 'accepted';
+}
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(e => console.warn('SW', e));
 {
   const banda = $('#banda-instalar'), btn = $('#btn-instalar');
   const leer = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const instalada = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  let aviso = null;
-  if (!instalada && leer('vis-banda') !== 'no') {
-    addEventListener('beforeinstallprompt', e => { e.preventDefault(); aviso = e; banda.hidden = false; });
-    if (/iphone|ipad|ipod/i.test(navigator.userAgent)) { $('#txt-instalar').textContent = 'Para instalar: toca Compartir y luego "Agregar a inicio".'; btn.hidden = true; banda.hidden = false; }
-  }
-  btn.addEventListener('click', async () => { if (!aviso) return; aviso.prompt(); await aviso.userChoice; aviso = null; banda.hidden = true; });
+  const mostrarBanda = !instalada && leer('vis-banda') !== 'no';
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); avisoInstalar = e; if (mostrarBanda) banda.hidden = false; });
+  addEventListener('appinstalled', () => { avisoInstalar = null; banda.hidden = true; });
+  if (mostrarBanda && esIOS()) { $('#txt-instalar').textContent = 'Para instalar: toca Compartir y luego "Agregar a inicio".'; btn.hidden = true; banda.hidden = false; }
+  btn.addEventListener('click', async () => { if (await instalarApp()) banda.hidden = true; });
   $('#btn-cerrar-inst').addEventListener('click', () => { banda.hidden = true; try { localStorage.setItem('vis-banda', 'no'); } catch (e) { /* nada */ } });
 }
 
 // ===================== Cuenta, equipo y sincronización =====================
 let nubeLista = false, usuarioNube = null, perfil = null, sincronizando = false, ultimaSync = null, errorSync = '', recuperando = false;
-const ROL_TXT = { super: 'Superusuario', admin: 'Administrador', barbero: 'Barbero' };
+const ROL_TXT = { super: 'Superusuario', admin: 'Administrador', barbero: 'Barbero', cliente: 'Cliente' };
+const esCliente = () => !!perfil && perfil.activo && perfil.rol === 'cliente';
+const esEquipo = () => !!perfil && perfil.activo && perfil.rol !== 'cliente';
 const puedeAdministrar = () => !!perfil && (perfil.rol === 'super' || perfil.rol === 'admin');
-const puedeBorrar = () => !usuarioNube || puedeAdministrar();
+const puedeBorrar = () => !esCliente() && (!usuarioNube || puedeAdministrar());
 
 function formLogin(dest) {
   dest.innerHTML = `<b>Entra a tu cuenta</b>
@@ -620,10 +642,17 @@ function formLogin(dest) {
     catch (err) { msg.textContent = err.message; }
   });
 }
+function aplicarModo() {
+  document.body.classList.toggle('modo-cliente', esCliente());
+  $('#t-historial').lastChild.textContent = esCliente() ? 'Mi perfil' : 'Historial';
+  $('#titulo-hist').textContent = esCliente() ? 'Mi perfil' : 'Clientes';
+  if (esCliente() && !$('#p-nuevo').hidden) ir('historial');
+}
 async function alEntrar() {
   usuarioNube = await Nube.usuario();
   try { perfil = await Nube.miPerfil(); } catch (e) { perfil = null; }
   errorSync = '';
+  aplicarModo(); await recargar(); pintarLista();
   pintarNube(); pintarCuenta();
   if (perfil && perfil.activo) sincronizarAhora();
 }
@@ -649,7 +678,7 @@ async function sincronizarAhora() {
   if (!usuarioNube || !perfil || !perfil.activo || sincronizando || !navigator.onLine) return;
   sincronizando = true; errorSync = ''; pintarNube();
   try {
-    await Nube.sincronizar(BD, t => { const m = $('#n-msg'); if (m) m.textContent = t; });
+    await Nube.sincronizar(BD, t => { const m = $('#n-msg'); if (m) m.textContent = t; }, { soloBajar: esCliente() });
     ultimaSync = new Date();
   } catch (e) { errorSync = e.message; }
   sincronizando = false;
@@ -734,18 +763,24 @@ async function pintarEquipo() {
   const cont = $('#equipo-lista'); if (!cont) return;
   let lista = [];
   try { lista = await Nube.equipo(); } catch (e) { cont.innerHTML = `<p class="msg">${esc(e.message)}</p>`; return; }
-  cont.innerHTML = lista.map(u => {
-    const yo = u.id === perfil.id, bloqueado = u.rol === 'super' || yo;
+  const fila = u => {
+    const yo = u.id === perfil.id, bloqueado = u.rol === 'super' || yo, cli = u.rol === 'cliente';
     return `<div class="miembro" data-id="${esc(u.id)}">
       <div class="cab"><span><b>${esc(u.nombre || u.email)}</b>${yo ? ' <small class="ayuda">(tú)</small>' : ''}<br><small class="ayuda">${esc(u.email)}</small></span>
       <span class="tag" ${u.activo ? '' : 'style="opacity:.5"'}>${ROL_TXT[u.rol]}${u.activo ? '' : ' · inactivo'}</span></div>
       ${bloqueado ? '' : `<div class="acciones-m">
-        <button type="button" data-acc="rol" data-rol="${u.rol === 'admin' ? 'barbero' : 'admin'}">Hacer ${u.rol === 'admin' ? 'barbero' : 'admin'}</button>
+        ${cli ? '' : `<button type="button" data-acc="rol" data-rol="${u.rol === 'admin' ? 'barbero' : 'admin'}">Hacer ${u.rol === 'admin' ? 'barbero' : 'admin'}</button>`}
         <button type="button" data-acc="activo" data-val="${u.activo ? '0' : '1'}">${u.activo ? 'Desactivar' : 'Activar'}</button>
         <button type="button" data-acc="clave">Nueva clave</button>
         <button type="button" data-acc="borrar" class="no">Borrar</button></div>`}
     </div>`;
-  }).join('') || '<p class="msg">Aún no hay más usuarios.</p>';
+  };
+  const eq = lista.filter(u => u.rol !== 'cliente'), cl = lista.filter(u => u.rol === 'cliente');
+  cont.innerHTML = (eq.map(fila).join('') || '<p class="msg">Aún no hay más usuarios.</p>')
+    + (cl.length ? `<h3 class="grupo" style="margin-top:18px">Clientes con acceso</h3>${cl.map(fila).join('')}` : '');
+  activarFilas(cont, pintarEquipo);
+}
+function activarFilas(cont, repintar) {
   cont.querySelectorAll('.miembro').forEach(fila => fila.querySelectorAll('[data-acc]').forEach(b => b.addEventListener('click', async () => {
     const id = fila.dataset.id, acc = b.dataset.acc;
     const cuerpo = { accion: acc, id };
@@ -766,9 +801,39 @@ async function pintarEquipo() {
     }
     if (acc === 'borrar' && b.dataset.ok !== '1') { b.dataset.ok = '1'; b.textContent = 'Confirmar borrar'; return; }
     b.disabled = true;
-    try { await Nube.api('/api/usuarios', cuerpo); pintarEquipo(); }
+    try { await Nube.api('/api/usuarios', cuerpo); repintar(); }
     catch (err) { b.disabled = false; alertaFila(fila, err.message); }
   })));
+}
+// ---------- Acceso del cliente (lo crea cualquier miembro del equipo desde el perfil del cliente) ----------
+async function pintarAccesoCliente(c) {
+  const cont = $('#acceso-cliente'); if (!cont) return;
+  if (!usuarioNube) { cont.innerHTML = '<p class="msg" style="margin:0">Entra con tu cuenta para darle acceso al cliente.</p>'; return; }
+  let cuentas = [];
+  try { cuentas = (await Nube.equipo()).filter(u => u.rol === 'cliente' && u.cliente_clave === c.k); }
+  catch (e) { cont.innerHTML = `<p class="msg" style="margin:0">${esc(e.message)}</p>`; return; }
+  if (!$('#acceso-cliente') || clienteAbierto !== c.k) return;
+  const repintar = () => pintarAccesoCliente(c);
+  cont.innerHTML = `<h3 style="font-size:19px;margin-bottom:4px">Acceso del cliente</h3>
+    <p class="ayuda">Con su cuenta, ${esc(c.nombre.split(' ')[0])} ve solo sus análisis y cortes probados, nunca los de otros clientes.</p>
+    <div id="acceso-lista">${cuentas.map(u => `<div class="miembro" data-id="${esc(u.id)}"><div class="cab"><span><b>${esc(u.email)}</b></span><span class="tag" ${u.activo ? '' : 'style="opacity:.5"'}>${u.activo ? 'Activo' : 'Inactivo'}</span></div>
+      <div class="acciones-m"><button type="button" data-acc="activo" data-val="${u.activo ? '0' : '1'}">${u.activo ? 'Desactivar' : 'Activar'}</button><button type="button" data-acc="clave">Nueva clave</button><button type="button" data-acc="borrar" class="no">Borrar</button></div></div>`).join('')}</div>
+    ${cuentas.length ? '' : `<form id="f-acceso">
+      <div class="campo"><label>Correo del cliente<input name="email" type="email" required autocomplete="off"></label></div>
+      <div class="campo"><label>Clave temporal (mín. 8)<input name="clave" type="text" minlength="8" required autocomplete="off"></label></div>
+      <button class="pri" style="width:100%">Crear acceso para ${esc(c.nombre.split(' ')[0])}</button></form>
+      <p class="msg" id="m-acceso" aria-live="polite"></p>`}`;
+  activarFilas($('#acceso-lista'), repintar);
+  if ($('#f-acceso')) $('#f-acceso').addEventListener('submit', async e => {
+    e.preventDefault(); const f = e.target, m = $('#m-acceso'); m.textContent = 'Creando…';
+    try {
+      await Nube.api('/api/usuarios', { accion: 'crear', rol: 'cliente', nombre: c.nombre, cliente_clave: c.k, email: f.email.value.trim(), clave: f.clave.value });
+      const datos = `Visagismo Dueik\n${location.origin}\nCorreo: ${f.email.value.trim()}\nClave: ${f.clave.value}`;
+      await repintar();
+      const p = document.createElement('p'); p.className = 'msg'; p.textContent = 'Acceso creado. Entrégale el link, su correo y la clave temporal (la puede cambiar en Cuenta).'; cont.appendChild(p);
+      if (c.telefono) { const w = whatsapp(c.telefono); if (w) { const a = document.createElement('a'); a.className = 'btn'; a.style.width = '100%'; a.target = '_blank'; a.rel = 'noopener'; a.href = w + '?text=' + encodeURIComponent(datos); a.textContent = 'Enviar acceso por WhatsApp'; cont.appendChild(a); } }
+    } catch (err) { m.textContent = err.message; }
+  });
 }
 function alertaFila(fila, txt) { let p = fila.querySelector('.msg.err'); if (!p) { p = document.createElement('p'); p.className = 'msg err'; fila.appendChild(p); } p.textContent = txt; }
 
@@ -782,11 +847,11 @@ async function iniciarNube() {
     Nube.alCambiarSesion(async (u, evento) => {
       if (evento === 'PASSWORD_RECOVERY') { recuperando = true; usuarioNube = u; ir('cuenta'); pintarCuenta(); return; }
       const antes = usuarioNube; usuarioNube = u;
-      if (!u) { perfil = null; pintarNube(); pintarCuenta(); }
+      if (!u) { perfil = null; aplicarModo(); await recargar(); pintarLista(); pintarNube(); pintarCuenta(); }
       else if (!antes) await alEntrar();
     });
   } catch (e) { errorSync = 'Sin conexión con la nube. Lo guardado queda en este equipo.'; }
-  clearTimeout(espera); nubeLista = true; pintarNube(); pintarCuenta();
+  clearTimeout(espera); nubeLista = true; aplicarModo(); if (esCliente()) { await recargar(); pintarLista(); } pintarNube(); pintarCuenta();
   if (usuarioNube && perfil && perfil.activo) sincronizarAhora();
   addEventListener('online', sincronizarAhora);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizarAhora(); });
@@ -1114,16 +1179,44 @@ function mostrarProbador() {
   ir('probador');
 }
 
-// ===================== Compartir la app =====================
-$('#b-compartir-app').addEventListener('click', async () => {
+// ===================== Compartir / instalar la app =====================
+$('#b-compartir-app').addEventListener('click', () => {
+  let h = $('#hoja-compartir');
+  if (!h) {
+    h = document.createElement('div'); h.id = 'hoja-compartir'; h.className = 'hoja'; h.hidden = true;
+    h.innerHTML = `<div class="hoja-fondo" data-cerrar></div><div class="hoja-caja" role="dialog" aria-label="Compartir Visagismo Dueik">
+      <span class="hoja-asa"></span><h3>Visagismo Dueik</h3>
+      <button type="button" class="hoja-op" id="op-instalar"><b>📲 Añadir como aplicación</b><small id="op-instalar-txt"></small></button>
+      <div class="hoja-ios" id="op-ios" hidden><b>En iPhone o iPad:</b><ol><li>Abre este enlace en <b>Safari</b>.</li><li>Toca <b>Compartir</b> (el cuadrado con la flecha hacia arriba).</li><li>Elige <b>Agregar a inicio</b> y luego <b>Agregar</b>.</li></ol></div>
+      <button type="button" class="hoja-op" id="op-enlace"><b>🔗 Compartir enlace</b><small>WhatsApp, mensajes, correo…</small></button>
+      <button type="button" class="hoja-op" id="op-copiar"><b>📋 Copiar enlace</b><small>${esc(location.origin)}</small></button>
+      <button type="button" data-cerrar style="width:100%;margin-top:6px">Cerrar</button></div>`;
+    document.body.appendChild(h);
+    h.addEventListener('click', e => { if (e.target.closest('[data-cerrar]')) h.hidden = true; });
+    $('#op-instalar').addEventListener('click', async () => {
+      if (esInstalada()) { avisar('Ya la estás usando como aplicación.'); return; }
+      if (avisoInstalar) { if (await instalarApp()) { h.hidden = true; avisar('¡Listo! Quedó en tu pantalla de inicio.'); } return; }
+      $('#op-ios').hidden = false;
+      if (!esIOS()) $('#op-ios').innerHTML = '<b>En Android:</b><ol><li>Abre el menú del navegador (⋮ arriba a la derecha).</li><li>Toca <b>Agregar a pantalla de inicio</b> o <b>Instalar app</b>.</li></ol>';
+    });
+    $('#op-enlace').addEventListener('click', async () => {
+      const url = location.origin + '/';
+      const texto = 'Visagismo Dueik: análisis de rostro y probador de cortes. Ábrelo y agrégalo a tu pantalla de inicio (en iPhone: Safari → Compartir → Agregar a inicio).';
+      try { if (navigator.share) { await navigator.share({ title: 'Visagismo Dueik', text: texto, url }); h.hidden = true; return; } }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+      copiarEnlace();
+    });
+    $('#op-copiar').addEventListener('click', () => { copiarEnlace(); h.hidden = true; });
+  }
+  $('#op-instalar-txt').textContent = esInstalada() ? 'Ya está instalada en este equipo' : avisoInstalar ? 'Se instala con un toque, sin tienda de apps' : esIOS() ? 'Te mostramos cómo en 3 pasos' : 'Queda en tu pantalla de inicio, sin tienda de apps';
+  $('#op-ios').hidden = !(esIOS() && !esInstalada());
+  h.hidden = false;
+});
+async function copiarEnlace() {
   const url = location.origin + '/';
-  const texto = 'Visagismo Dueik: análisis de rostro y probador de cortes. Ábrelo y agrégalo a tu pantalla de inicio (en iPhone: Safari → Compartir → Agregar a inicio).';
-  try {
-    if (navigator.share) { await navigator.share({ title: 'Visagismo Dueik', text: texto, url }); return; }
-  } catch (e) { if (e && e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(url); avisar('Enlace copiado: ' + url); }
   catch (_) { prompt('Copia este enlace:', url); }
-});
+}
 function avisar(txt) {
   let t = document.getElementById('toast-ok');
   if (!t) { t = document.createElement('div'); t.id = 'toast-ok'; t.setAttribute('role', 'status'); document.body.appendChild(t); }

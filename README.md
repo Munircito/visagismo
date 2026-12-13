@@ -54,3 +54,11 @@ al agotarse, se corta hasta el día siguiente sin cobrar. Las claves viven solo 
 Variables de entorno en Vercel: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CF_ACCOUNT_ID`,
 `CF_API_TOKEN` (permiso Workers AI) y, opcional, `CF_IMAGE_MODEL`
 (por defecto `@cf/black-forest-labs/flux-2-klein-4b`; `flux-2-klein-9b` da más calidad con menos pruebas al día).
+
+
+## Cuentas de cliente
+
+Desde el perfil de un cliente, cualquier miembro del equipo puede crear su **acceso** (correo y clave temporal).
+El cliente entra con esa cuenta y solo ve **sus** análisis, fotos y cortes probados: la base de datos (reglas RLS en
+`supabase_clientes.sql`) le impide leer los de otros clientes. No puede crear análisis ni usar el probador.
+La cuenta queda ligada al nombre del cliente tal como está en el historial.

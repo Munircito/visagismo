@@ -44,13 +44,13 @@ export async function token() {
 // Perfil del equipo (rol) del usuario actual: null si no es miembro
 export async function miPerfil() {
   const c = await cliente(); const u = await usuario(); if (!c || !u) return null;
-  const { data, error } = await c.from('perfiles').select('id,email,nombre,rol,activo').eq('id', u.id).maybeSingle();
+  const { data, error } = await c.from('perfiles').select('id,email,nombre,rol,activo,cliente_clave').eq('id', u.id).maybeSingle();
   if (error) throw new Error(error.message);
   return data;
 }
 export async function equipo() {
   const c = await cliente();
-  const { data, error } = await c.from('perfiles').select('id,email,nombre,rol,activo,creado').order('creado');
+  const { data, error } = await c.from('perfiles').select('id,email,nombre,rol,activo,creado,cliente_clave').order('creado');
   if (error) throw new Error(error.message);
   return data || [];
 }
@@ -95,7 +95,7 @@ const claveUltima = uid => 'vis-sync-' + uid;
 const sinFotos = r => { const { fotos, sync, remoto, ...resto } = r; return resto; };
 
 // BD: { todos(), guardar(r), borrar(id) }. Devuelve { subidos, bajados }.
-export async function sincronizar(BD, progreso = () => {}) {
+export async function sincronizar(BD, progreso = () => {}, { soloBajar = false } = {}) {
   const c = await cliente(); if (!c) throw new Error('Sincronización no configurada');
   const u = await usuario(); if (!u) throw new Error('Inicia sesión para sincronizar');
   const uid = u.id;
@@ -103,7 +103,7 @@ export async function sincronizar(BD, progreso = () => {}) {
 
   // 1) Subir lo que cambió en este equipo
   const locales = await BD.todos();
-  const pendientes = locales.filter(r => r.sync !== true);
+  const pendientes = soloBajar ? [] : locales.filter(r => r.sync !== true);
   for (const r of pendientes) {
     progreso(`Subiendo ${++subidos} de ${pendientes.length}…`);
     const rutas = {};

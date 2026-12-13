@@ -212,6 +212,17 @@ button,.btn,.item{-webkit-user-select:none;user-select:none;touch-action:manipul
 .pv-panel .fila-voz textarea{min-height:52px}
 .pv-volver{width:100%;margin-top:14px;min-height:40px;font-size:14px}
 @media (min-width:700px){.pv-panel .colores{grid-template-columns:repeat(9,1fr)}}
+.modo-cliente .solo-equipo,.modo-cliente #t-nuevo,.modo-cliente #buscar,.modo-cliente #btn-editar,.modo-cliente #btn-compartir{display:none!important}
+.hoja{position:fixed;inset:0;z-index:150}
+.hoja-fondo{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+.hoja-caja{position:absolute;left:0;right:0;bottom:0;max-width:520px;margin:0 auto;padding:10px 16px calc(18px + env(safe-area-inset-bottom));background:#141417;border:1px solid var(--line);border-radius:24px 24px 0 0;box-shadow:0 -20px 50px rgba(0,0,0,.7);animation:subir .22s ease-out}
+@keyframes subir{from{transform:translateY(40px);opacity:0}}
+.hoja-asa{display:block;width:44px;height:5px;border-radius:9px;background:rgba(255,255,255,.25);margin:0 auto 10px}
+.hoja-caja h3{font-size:18px;margin:0 0 10px}
+.hoja-op{width:100%;flex-direction:column;align-items:flex-start;gap:2px;min-height:58px;padding:10px 14px;margin-bottom:8px;text-align:left}
+.hoja-op small{font-weight:400;color:var(--mut);font-size:12.5px}
+.hoja-ios{font-size:14px;padding:10px 14px;margin:-2px 0 8px;border-radius:14px;background:rgba(47,111,237,.12);border:1px solid rgba(126,166,255,.3)}
+.hoja-ios ol{margin:6px 0 0;padding-left:20px}
 #toast-error{position:fixed;left:12px;right:12px;top:calc(70px + env(safe-area-inset-top));z-index:200;background:#7f1d1d;color:#fff;padding:12px 14px;border-radius:14px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
 .volver{min-height:40px;padding:0 14px;border-radius:99px;font-size:14px;margin-bottom:10px;background:rgba(255,255,255,.06)}
 .perfil-cab{display:flex;gap:16px;align-items:center}
@@ -227,11 +238,11 @@ button,.btn,.item{-webkit-user-select:none;user-select:none;touch-action:manipul
 
 <main class="wrap">
 <section class="pant" id="p-historial">
-  <h2 class="titulo">Clientes</h2>
+  <h2 class="titulo" id="titulo-hist">Clientes</h2>
   <div class="card gris" id="nube" hidden></div>
   <input type="search" id="buscar" placeholder="Buscar por nombre o teléfono" aria-label="Buscar cliente">
   <div id="lista" style="margin-top:14px"></div>
-  <details class="card gris" style="margin-top:20px">
+  <details class="card gris solo-equipo" style="margin-top:20px">
     <summary style="font-weight:600;cursor:pointer">Respaldo de datos</summary>
     <p class="ayuda">Los clientes y fotos se guardan en este celular. Exporta un respaldo de vez en cuando o para pasarlos a otro equipo.</p>
     <div class="btns dos"><button id="btn-exportar">Exportar respaldo</button><label class="btn">Importar respaldo<input type="file" accept=".json,application/json" id="inp-importar"></label></div>
