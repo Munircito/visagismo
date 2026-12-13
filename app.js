@@ -694,7 +694,7 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v28';
+const VERSION_APP = 'v29';
 if ('serviceWorker' in navigator) {
   const habiaControl = !!navigator.serviceWorker.controller;
   let recargando = false;
@@ -1082,8 +1082,8 @@ async function qwenGratis(descripcion, avance) {
       if (/quota|exceeded|limit/i.test(String(e && (e.message || e)))) break;   // sin cupo en este celular: no insistir
     }
   }
-  rastrear('ia_gratis', 'Qwen falló');
-  const msg = String(ultimo && (ultimo.message || ultimo) || '');
+  const msg = String(ultimo && (ultimo.message || ultimo.title || JSON.stringify(ultimo)) || '');
+  rastrear('ia_gratis', ('Qwen falló: ' + msg).slice(0, 118));
   throw new Error(/quota|exceeded|limit/i.test(msg) ? 'Se acabaron las pruebas gratis de hoy (también las de respaldo en este celular). Vuelven a las 21:00.' : 'No se pudo generar el corte con el respaldo gratis. Intenta de nuevo más tarde.');
 }
 
