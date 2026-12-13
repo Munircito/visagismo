@@ -627,7 +627,7 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v18';
+const VERSION_APP = 'v19';
 if ('serviceWorker' in navigator) {
   const habiaControl = !!navigator.serviceWorker.controller;
   let recargando = false;
@@ -800,8 +800,9 @@ async function pintarCuenta() {
       e.preventDefault();
       const f = e.target, mm = $('#m-nuevo-u'); mm.textContent = 'Creando…';
       try {
-        await Nube.api('/api/usuarios', { accion: 'crear', nombre: f.nombre.value.trim(), email: f.email.value.trim(), rol: rolNuevo, clave: f.clave.value });
-        f.reset(); mm.textContent = 'Usuario creado. Ya puede entrar con ese correo y clave.'; pintarEquipo();
+        const mail = f.email.value.trim(), clave = f.clave.value;
+        await Nube.api('/api/usuarios', { accion: 'crear', nombre: f.nombre.value.trim(), email: mail, rol: rolNuevo, clave });
+        f.reset(); mm.textContent = ''; mm.appendChild(credencial(mail, clave)); pintarEquipo();
       } catch (err) { mm.textContent = err.message; }
     });
     pintarEquipo();
@@ -841,7 +842,11 @@ function activarFilas(cont, repintar) {
         f.innerHTML = '<input name="clave" type="text" minlength="8" required placeholder="Clave nueva (mín. 8)" autocomplete="off"><button class="pri">Guardar</button>';
         f.addEventListener('submit', async ev => {
           ev.preventDefault();
-          try { await Nube.api('/api/usuarios', { accion: 'clave', id, clave: f.clave.value }); f.outerHTML = '<p class="msg">Clave cambiada. Entrégasela a la persona.</p>'; }
+          try {
+            const clave = f.clave.value; await Nube.api('/api/usuarios', { accion: 'clave', id, clave });
+            const mail = (fila.querySelector('.cab small.ayuda') || fila.querySelector('.cab b') || {}).textContent || '';
+            f.replaceWith(credencial(mail.trim(), clave));
+          }
           catch (err) { alertaFila(fila, err.message); }
         });
         fila.appendChild(f); f.clave.focus();
@@ -879,11 +884,48 @@ async function pintarAccesoCliente(c) {
       await Nube.api('/api/usuarios', { accion: 'crear', rol: 'cliente', nombre: c.nombre, cliente_clave: c.k, email: f.email.value.trim(), clave: f.clave.value });
       const datos = `Estudio Dueik\n${location.origin}\nCorreo: ${f.email.value.trim()}\nClave: ${f.clave.value}`;
       await repintar();
-      const p = document.createElement('p'); p.className = 'msg'; p.textContent = 'Acceso creado. Entrégale el link, su correo y la clave temporal (la puede cambiar en Cuenta).'; cont.appendChild(p);
+      cont.appendChild(credencial(f.email.value.trim(), f.clave.value));
       if (c.telefono) { const w = whatsapp(c.telefono); if (w) { const a = document.createElement('a'); a.className = 'btn'; a.style.width = '100%'; a.target = '_blank'; a.rel = 'noopener'; a.href = w + '?text=' + encodeURIComponent(datos); a.textContent = 'Enviar acceso por WhatsApp'; cont.appendChild(a); } }
     } catch (err) { m.textContent = err.message; }
   });
 }
+// ---------- Claves: ojo para ver lo escrito, generador y tarjeta para entregar la clave ----------
+function claveAzar() {
+  const L = 'abcdefghjkmnpqrstuvwxyz', N = '23456789', a = new Uint32Array(10); crypto.getRandomValues(a);
+  const t = [...a].map((v, i) => (i % 3 === 2 ? N[v % N.length] : L[v % L.length]));
+  t[0] = t[0].toUpperCase(); return t.join('');
+}
+function credencial(mail, clave) {
+  const d = document.createElement('div'); d.className = 'credencial';
+  const txt = `Estudio Dueik\n${location.origin}\nCorreo: ${mail}\nClave: ${clave}`;
+  d.innerHTML = `<b>Listo. Entrega estos datos ahora</b><span>Correo: <code>${esc(mail)}</code></span><span>Clave: <code>${esc(clave)}</code></span>
+    <small>Por seguridad la clave no queda guardada en ninguna parte: después no se puede volver a ver, solo cambiar.</small>
+    <div class="acciones-m"><button type="button" data-c="copiar">Copiar</button><button type="button" data-c="compartir">Enviar</button></div>`;
+  d.querySelector('[data-c=copiar]').addEventListener('click', async () => { try { await navigator.clipboard.writeText(txt); avisar('Datos copiados'); } catch (_) { prompt('Copia:', txt); } });
+  d.querySelector('[data-c=compartir]').addEventListener('click', async () => { try { if (navigator.share) await navigator.share({ text: txt }); else { await navigator.clipboard.writeText(txt); avisar('Datos copiados'); } } catch (_) {} });
+  return d;
+}
+function mejorarClaves(raiz) {
+  raiz.querySelectorAll('input[type=password]:not([data-ojo]), input[name=clave][type=text]:not([data-ojo])').forEach(inp => {
+    inp.dataset.ojo = '1';
+    const temporal = inp.type === 'text';
+    if (temporal) inp.type = 'password';
+    const caja = document.createElement('span'); caja.className = 'caja-clave';
+    inp.parentNode.insertBefore(caja, inp); caja.appendChild(inp);
+    const ojo = document.createElement('button'); ojo.type = 'button'; ojo.className = 'ojo'; ojo.setAttribute('aria-label', 'Mostrar clave');
+    ojo.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    ojo.addEventListener('click', () => { const ver = inp.type === 'password'; inp.type = ver ? 'text' : 'password'; ojo.classList.toggle('on', ver); ojo.setAttribute('aria-label', ver ? 'Ocultar clave' : 'Mostrar clave'); });
+    caja.appendChild(ojo);
+    if (temporal) {
+      const gen = document.createElement('button'); gen.type = 'button'; gen.className = 'gen'; gen.textContent = 'Generar';
+      gen.addEventListener('click', () => { inp.value = claveAzar(); inp.type = 'text'; ojo.classList.add('on'); });
+      caja.appendChild(gen); caja.classList.add('con-gen');
+    }
+  });
+}
+new MutationObserver(() => mejorarClaves(document.body)).observe(document.body, { childList: true, subtree: true });
+mejorarClaves(document.body);
+
 function alertaFila(fila, txt) { let p = fila.querySelector('.msg.err'); if (!p) { p = document.createElement('p'); p.className = 'msg err'; fila.appendChild(p); } p.textContent = txt; }
 
 async function iniciarNube() {
