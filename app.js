@@ -600,7 +600,23 @@ async function instalarApp() {
   avisoInstalar.prompt(); const r = await avisoInstalar.userChoice; avisoInstalar = null;
   return r && r.outcome === 'accepted';
 }
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(e => console.warn('SW', e));
+// Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
+const VERSION_APP = 'v15';
+if ('serviceWorker' in navigator) {
+  const habiaControl = !!navigator.serviceWorker.controller;
+  let recargando = false;
+  const ocupado = () => !$('#p-nuevo').hidden && Object.keys(cur.src).length > 0 || !$('#p-probador').hidden || !$('#camara').hidden;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!habiaControl || recargando) return;
+    if (!ocupado()) { recargando = true; location.reload(); return; }
+    avisar('Hay una versión nueva. Se aplicará al terminar.');
+    const t = setInterval(() => { if (!ocupado()) { clearInterval(t); recargando = true; location.reload(); } }, 5000);
+  });
+  navigator.serviceWorker.register('/sw.js').then(reg => {
+    setInterval(() => reg.update().catch(() => {}), 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(e => console.warn('SW', e));
+}
 {
   const banda = $('#banda-instalar'), btn = $('#btn-instalar');
   const leer = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -707,6 +723,7 @@ async function pintarCuenta() {
       <button style="width:100%">Cambiar mi clave</button></form>
     <p class="msg" id="m-cuenta" aria-live="polite"></p>
     <button type="button" id="b-salir" style="width:100%;margin-top:6px">Cerrar sesión</button>
+    <p class="ayuda" style="margin:10px 0 0;text-align:center">Estudio Dueik · versión ${VERSION_APP}</p>
   </div>
   ${puedeAdministrar() ? `<div class="card"><h3 style="font-size:20px;margin-bottom:4px">Equipo</h3>
     <p class="ayuda">Administradores gestionan el equipo y pueden borrar fichas. Barberos analizan y editan, sin borrar.</p>
@@ -1197,7 +1214,7 @@ $('#b-compartir-app').addEventListener('click', () => {
       if (esInstalada()) { avisar('Ya la estás usando como aplicación.'); return; }
       if (avisoInstalar) { if (await instalarApp()) { h.hidden = true; avisar('¡Listo! Quedó en tu pantalla de inicio.'); } return; }
       $('#op-ios').hidden = false;
-      if (!esIOS()) $('#op-ios').innerHTML = '<b>En Android (Chrome):</b><ol><li>Toca los <b>⋮</b> arriba a la derecha.</li><li>Baja hasta el final del menú y toca <b>Instalar y crear acceso directo</b> (en versiones antiguas: <b>Agregar a la pantalla principal</b>).</li><li>Elige <b>Instalar</b>.</li></ol><small>Si no aparece, usa la app un minuto y vuelve a tocar <b>Añadir como aplicación</b>: Chrome activa la instalación directa.</small>';
+      if (!esIOS()) $('#op-ios').innerHTML = '<b>En Android (Chrome):</b><ol><li>Toca los <b>⋮</b> arriba a la derecha.</li><li>Baja hasta el final del menú y toca <b>Instalar y crear acceso directo</b> (en versiones antiguas: <b>Agregar a la pantalla principal</b>).</li><li>Elige <b>Instalar</b>.</li></ol><small>Si tu Chrome no muestra esa opción: usa la app un minuto (toca un par de botones), recarga la página y vuelve a tocar <b>Añadir como aplicación</b>. Chrome habilita la instalación directa después de un rato de uso. También puedes actualizar Chrome desde Play Store.</small>';
     });
     $('#op-enlace').addEventListener('click', async () => {
       const url = location.origin + '/';
