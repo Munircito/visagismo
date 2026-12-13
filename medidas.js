@@ -33,7 +33,7 @@ export function normalizar(px, w, h) {
 export const OPC = {
   sexo: [['hombre', 'Hombre'], ['mujer', 'Mujer']],
   deseado: [['corto', 'Corto', 'hasta la oreja'], ['medio', 'Medio', 'mandíbula a hombros'], ['largo', 'Largo', 'bajo los hombros']],
-  quien: [['barbero', 'El barbero'], ['yo', 'Yo mismo (selfie)']],
+  quien: [['barbero', 'Barbero'], ['yo', 'Yo (Selfie)']],
   largo: [['mojado', 'Mojado o con gorro', '', 0], ['rapado', 'Rapado', '≤1 cm', 0.4], ['corto', 'Corto', '1–3 cm', 1.2], ['medio', 'Medio', '3–7 cm', 2.5], ['largo', 'Largo', '+7 cm', 4]],
   textura: [['liso', 'Liso', 1], ['ondulado', 'Ondulado', 1.35], ['rizado', 'Rizado o afro', 1.9]],
   densidad: [['normal', 'Normal', 'pelo completo'], ['escaso', 'Escaso', 'entradas o coronilla'], ['calvo', 'Muy poco', 'casi calvo']],
