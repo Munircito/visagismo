@@ -694,7 +694,7 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v27';
+const VERSION_APP = 'v28';
 if ('serviceWorker' in navigator) {
   const habiaControl = !!navigator.serviceWorker.controller;
   let recargando = false;
@@ -1249,6 +1249,31 @@ async function teñir(blob, hex) {
 }
 
 let tabProbador = 'cortes';
+// ---------- Pantalla de carga: el poste de barbero se llena de abajo hacia arriba mientras gira ----------
+const POSTE_CARGA = `<div class="poste-carga" aria-hidden="true"><span class="pc-bola"></span><span class="pc-tapa"></span>
+  <div class="pc-tubo"><div class="pc-llenado"><div class="pc-franjas"></div></div><div class="pc-brillo"></div></div>
+  <span class="pc-tapa"></span><b class="pc-pct">0 %</b></div>`;
+let cargaT = null;
+function iniciarCarga(segundos, seguir = false) {
+  const c = $('#cargando'); if (!c) return;
+  const ll = c.querySelector('.pc-llenado'), pt = c.querySelector('.pc-pct');
+  clearInterval(cargaT);
+  const inicio = Date.now(), base = seguir ? (parseFloat(ll.style.height) || 0) : 0;
+  if (!seguir) { ll.style.transition = 'none'; ll.style.height = '0%'; ll.offsetHeight; ll.style.transition = ''; }
+  c.hidden = false;
+  // Avanza rápido al principio y cada vez más lento, sin llegar al 100 % hasta que la imagen esté lista
+  cargaT = setInterval(() => {
+    const t = (Date.now() - inicio) / 1000, p = base + (94 - base) * (1 - Math.exp(-t / (segundos / 2.2)));
+    ll.style.height = p.toFixed(1) + '%'; pt.textContent = Math.floor(p) + ' %';
+  }, 120);
+}
+function terminarCarga() {
+  const c = $('#cargando'); if (!c) return;
+  clearInterval(cargaT);
+  const ll = c.querySelector('.pc-llenado'), pt = c.querySelector('.pc-pct');
+  if (ll) { ll.style.height = '100%'; pt.textContent = '100 %'; }
+  setTimeout(() => { c.hidden = true; }, 380);
+}
 function calidadIA() { try { return localStorage.getItem('calidadIA') || 'rapida'; } catch (_) { return 'rapida'; } }
 
 function mostrarProbador() {
@@ -1263,7 +1288,7 @@ function mostrarProbador() {
         <img id="img-antes" alt="Foto original">
         <div class="despues" id="despues" hidden><img id="img-despues" alt="Con el cambio"></div>
         <input type="range" min="0" max="100" value="50" id="deslizar" aria-label="Comparar antes y después" hidden>
-        <div class="cargando" id="cargando" hidden><span class="giro"></span><b id="txt-cargando">Generando corte…</b></div>
+        <div class="cargando" id="cargando" hidden>${POSTE_CARGA}<b id="txt-cargando">Generando corte…</b></div>
         <span class="et et-a" hidden id="et-a">Antes</span><span class="et et-d" hidden id="et-d">Después</span>
         <div class="pv-flot" id="acc-prueba" hidden><button type="button" id="b-original">Original</button><button type="button" class="pri" id="b-guardar-prueba">Guardar</button></div>
       </div>
@@ -1324,7 +1349,7 @@ function mostrarProbador() {
     $('#msg-probador').textContent = nombre; marcarColor('natural');
     const ya = yaProbado(id);
     if (ya) { base = id; mostrar(id, ya); return; }
-    $('#cargando').hidden = false; $('#txt-cargando').textContent = `Probando ${nombre}…`;
+    iniciarCarga(calidadIA() === 'pro' ? 25 : 14); $('#txt-cargando').textContent = `Probando ${nombre}…`;
     bloquear(true);
     try {
       let blob;
@@ -1335,7 +1360,7 @@ function mostrarProbador() {
         blob = await (await fetch(`data:${tipo};base64,${j.imagen}`)).blob();
       } catch (e) {
         if (![429, 500, 502, 503, 504].includes(e.status)) throw e;   // sin cupo o falla del servidor → respaldo gratis
-        blob = await qwenGratis(descripcion, t => { $('#txt-cargando').textContent = t; });
+        iniciarCarga(40, true); blob = await qwenGratis(descripcion, t => { $('#txt-cargando').textContent = t; });
         $('#msg-probador').textContent = nombre + ' · se usó Qwen (respaldo gratis)';
       }
       $('#txt-cargando').textContent = 'Ajustando para mantener su cara…';
@@ -1343,7 +1368,7 @@ function mostrarProbador() {
       pruebas[id] = final; base = id; mostrar(id, final);
       const b = document.querySelector(`[data-corte="${id}"]`); if (b && !b.textContent.endsWith('•')) b.textContent += ' •';
     } catch (err) { $('#msg-probador').textContent = err.message; }
-    $('#cargando').hidden = true; bloquear(false);
+    terminarCarga(); bloquear(false);
   };
   const colorear = async k => {
     if (ocupado) return;
@@ -1354,14 +1379,14 @@ function mostrarProbador() {
     const ya = yaProbado(id); if (ya) { mostrar(id, ya); return; }
     const origen = base ? yaProbado(base) : cur.fotos.frontal;
     if (!origen) return;
-    $('#cargando').hidden = false; $('#txt-cargando').textContent = 'Cambiando el color…';
+    iniciarCarga(3); $('#txt-cargando').textContent = 'Cambiando el color…';
     bloquear(true);
     try {
       const hex = COLORES.find(c => c[0] === k)[2];
       const blob = await teñir(origen, hex);
       pruebas[id] = blob; mostrar(id, blob); rastrear('color', k);
     } catch (err) { $('#msg-probador').textContent = err.message || 'No se pudo cambiar el color.'; marcarColor('natural'); }
-    $('#cargando').hidden = true; bloquear(false);
+    terminarCarga(); bloquear(false);
   };
   const pp = $('#p-probador'); if (pp._clic) pp.removeEventListener('click', pp._clic);
   pp._clic = e => {
