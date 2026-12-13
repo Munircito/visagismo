@@ -180,6 +180,38 @@ button,.btn,.item{-webkit-user-select:none;user-select:none;touch-action:manipul
 .mic svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}
 .mic[aria-pressed=true]{background:linear-gradient(135deg,var(--red2),var(--red));animation:latido 1s ease-in-out infinite}
 @keyframes latido{50%{box-shadow:0 0 0 8px rgba(225,29,46,.25)}}
+.top .wrap>small{margin-left:auto}
+.b-comp{flex:none;width:42px;min-height:42px;padding:0;border-radius:50%;background:rgba(255,255,255,.06)}
+.b-comp svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round}
+#toast-ok{position:fixed;left:50%;transform:translateX(-50%);top:calc(74px + env(safe-area-inset-top));z-index:200;background:#14532d;color:#fff;padding:10px 16px;border-radius:14px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.6);max-width:calc(100% - 24px)}
+/* Probador compacto */
+.pv-visor{position:sticky;top:calc(61px + env(safe-area-inset-top));z-index:5;margin:0 calc(-1 * max(16px,env(safe-area-inset-left)));padding:10px max(16px,env(safe-area-inset-left)) 8px;background:rgba(9,9,11,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
+.pv-visor .comparar{height:34vh;max-height:none;width:auto;max-width:100%;aspect-ratio:3/4}
+.pv-flot{position:absolute;left:8px;right:8px;bottom:8px;display:flex;justify-content:space-between;gap:8px;z-index:3}
+.pv-flot button{min-height:36px;padding:0 14px;font-size:13px;border-radius:99px;background:rgba(0,0,0,.6);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.pv-flot .pri{background:linear-gradient(135deg,var(--red2),var(--red))}
+.pv-barra{display:flex;align-items:center;gap:10px;margin-top:8px}
+.pv-barra .msg{flex:1;margin:0;font-size:13px;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.sw{flex:none;gap:8px;min-height:38px;padding:0 5px 0 12px;border-radius:99px;font-size:13px;background:rgba(255,255,255,.06);touch-action:none}
+.sw .riel{position:relative;width:46px;height:28px;border-radius:99px;background:#3f3f46;transition:background .2s}
+.sw .riel::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.4);transition:transform .2s}
+.sw[aria-checked=true] .riel{background:linear-gradient(135deg,#4ade80,#16a34a)}
+.sw[aria-checked=true] .riel::after{transform:translateX(18px)}
+.pv-tabs{display:flex;gap:4px;margin-top:8px;padding:4px;border-radius:14px;background:rgba(255,255,255,.05)}
+.pv-tabs button{flex:1;min-height:36px;font-size:14px;border:0;border-radius:10px;background:none;color:var(--mut)}
+.pv-tabs button[aria-selected=true]{background:var(--white);color:#09090b}
+.pv-panel{padding-top:10px}
+.pv-panel .cortes{gap:6px}
+.pv-panel .corte{min-height:34px;padding:0 11px;font-size:13px}
+.pv-panel .corte.si{background:rgba(74,222,128,.1)}.pv-panel .corte.no{background:rgba(255,77,90,.1)}
+.seg.mini{margin-bottom:8px}.seg.mini button{min-height:32px;font-size:13px;padding:0 12px}
+.leyenda{margin:0 0 8px;font-size:12px;color:var(--mut)}.leyenda .v{color:#4ade80;font-weight:600}.leyenda .r{color:var(--red2);font-weight:600}
+.pv-panel .colores{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;overflow:visible;padding:0}
+.pv-panel .color{width:auto;padding:5px 0;font-size:10.5px;gap:4px}
+.pv-panel .color i{width:32px;height:32px}
+.pv-panel .fila-voz textarea{min-height:52px}
+.pv-volver{width:100%;margin-top:14px;min-height:40px;font-size:14px}
+@media (min-width:700px){.pv-panel .colores{grid-template-columns:repeat(9,1fr)}}
 #toast-error{position:fixed;left:12px;right:12px;top:calc(70px + env(safe-area-inset-top));z-index:200;background:#7f1d1d;color:#fff;padding:12px 14px;border-radius:14px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
 .volver{min-height:40px;padding:0 14px;border-radius:99px;font-size:14px;margin-bottom:10px;background:rgba(255,255,255,.06)}
 .perfil-cab{display:flex;gap:16px;align-items:center}
@@ -190,7 +222,7 @@ button,.btn,.item{-webkit-user-select:none;user-select:none;touch-action:manipul
 </head>
 <body>
 <div class="fondo" aria-hidden="true"><div class="poste"><div class="rayas"></div></div><div class="velo"></div><div class="grano"></div></div>
-<header class="top"><div class="wrap"><div class="marca"><span class="logo"><i></i></span><h1>Visagismo <span>Dueik</span></h1></div><small id="sub">Historial</small></div></header>
+<header class="top"><div class="wrap"><div class="marca"><span class="logo"><i></i></span><h1>Visagismo <span>Dueik</span></h1></div><small id="sub">Historial</small><button type="button" class="b-comp" id="b-compartir-app" aria-label="Compartir la app"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.5l6.8-4M8.6 13.5l6.8 4"/></svg></button></div></header>
 <div class="banda" id="banda-instalar" hidden><span id="txt-instalar">Instala Visagismo Dueik en tu celular para abrirlo como app.</span><button class="pri" id="btn-instalar">Instalar</button><button id="btn-cerrar-inst" aria-label="Cerrar">✕</button></div>
 
 <main class="wrap">

@@ -965,6 +965,7 @@ async function teñir(blob, hex) {
   return new Promise((ok, mal) => out.toBlob(b => (b ? ok(b) : mal(new Error('No se pudo crear la imagen.'))), 'image/jpeg', 0.93));
 }
 
+let tabProbador = 'cortes';
 function calidadIA() { try { return localStorage.getItem('calidadIA') || 'pro'; } catch (_) { return 'pro'; } }
 
 function mostrarProbador() {
@@ -972,37 +973,47 @@ function mostrarProbador() {
   const pruebas = pruebasDe(cur.src.frontal);
   const yaProbado = id => pruebas[id] || cur.fotos['prueba-' + id];
   const chip = (id, tipo) => `<button type="button" class="corte ${tipo}" data-corte="${id}">${tipo === 'si' ? '✓ ' : tipo === 'no' ? '✕ ' : ''}${esc(CORTES[id].n)}${yaProbado(id) ? ' •' : ''}</button>`;
+  const pro = calidadIA() === 'pro';
   $('#p-probador').innerHTML = `
-    <h2 class="titulo">Probador</h2>
-    <p class="ayuda">${esc($('#nombre').value.trim())} · ${mujer ? 'mujer' : 'hombre'} · rostro ${esc(r.forma.toLowerCase())}${r.craneo ? ' · ' + esc(r.craneo.toLowerCase()) : ''}. Elige un corte y la IA lo dibuja sobre su foto frontal (gratis, con cupo diario). El color se cambia al instante, sin tocar el corte.</p>
-    <div class="comparar" id="comparar">
-      <img id="img-antes" alt="Foto original">
-      <div class="despues" id="despues" hidden><img id="img-despues" alt="Con el cambio"></div>
-      <input type="range" min="0" max="100" value="50" id="deslizar" aria-label="Comparar antes y después" hidden>
-      <div class="cargando" id="cargando" hidden><span class="giro"></span><b id="txt-cargando">Generando corte…</b></div>
-      <span class="et et-a" hidden id="et-a">Antes</span><span class="et et-d" hidden id="et-d">Después</span>
+    <div class="pv-visor">
+      <div class="comparar" id="comparar">
+        <img id="img-antes" alt="Foto original">
+        <div class="despues" id="despues" hidden><img id="img-despues" alt="Con el cambio"></div>
+        <input type="range" min="0" max="100" value="50" id="deslizar" aria-label="Comparar antes y después" hidden>
+        <div class="cargando" id="cargando" hidden><span class="giro"></span><b id="txt-cargando">Generando corte…</b></div>
+        <span class="et et-a" hidden id="et-a">Antes</span><span class="et et-d" hidden id="et-d">Después</span>
+        <div class="pv-flot" id="acc-prueba" hidden><button type="button" id="b-original">Original</button><button type="button" class="pri" id="b-guardar-prueba">Guardar</button></div>
+      </div>
+      <div class="pv-barra">
+        <p class="msg" id="msg-probador" aria-live="polite">${esc($('#nombre').value.trim())} · ${mujer ? 'mujer' : 'hombre'} · ${esc(r.forma.toLowerCase())}</p>
+        <button type="button" class="sw" id="sw-calidad" role="switch" aria-checked="${pro}" aria-label="Alta calidad de la IA"><span id="sw-txt">${pro ? 'Alta calidad' : 'Baja calidad'}</span><span class="riel"></span></button>
+      </div>
+      <div class="pv-tabs" role="tablist">
+        <button type="button" role="tab" data-pvtab="cortes" aria-selected="${tabProbador === 'cortes'}">Cortes</button>
+        <button type="button" role="tab" data-pvtab="color" aria-selected="${tabProbador === 'color'}">Color</button>
+        <button type="button" role="tab" data-pvtab="otro" aria-selected="${tabProbador === 'otro'}">Describir</button>
+      </div>
     </div>
-    <p class="msg" id="msg-probador" aria-live="polite"></p>
-    <div class="campo" style="margin:6px 0 10px"><span class="lbl">Calidad de la IA</span><div class="seg" id="seg-calidad">
-      <button type="button" data-calidad="pro" aria-pressed="${calidadIA() === 'pro'}">Profesional<small>más real, pocas al día</small></button>
-      <button type="button" data-calidad="rapida" aria-pressed="${calidadIA() === 'rapida'}">Rápida<small>muchas más pruebas</small></button></div></div>
-    <div class="acciones" id="acc-prueba" hidden><button class="pri" id="b-guardar-prueba">Guardar en la ficha</button><button id="b-original">Ver original</button></div>
-    <h3 class="grupo">Color de pelo <small>(se aplica sobre lo que estás viendo)</small></h3>
-    <div class="colores" id="colores">${COLORES.map(([k, n, h]) => `<button type="button" class="color" data-color="${k}" aria-pressed="${k === 'natural'}"><i style="${h ? 'background:' + h : ''}" class="${h ? '' : 'nat'}"></i><span>${n}</span></button>`).join('')}</div>
-    ${mujer ? `<div class="campo" style="margin-top:16px"><span class="lbl">Largo que quiere</span><div class="seg" id="seg-largo-p">${OPC.deseado.map(o => `<button type="button" data-largop="${o[0]}" aria-pressed="${cur.pelo.deseado === o[0]}">${o[1]}<small>${o[2]}</small></button>`).join('')}</div></div>` : ''}
-    <div id="lista-cortes"></div>
-    <form id="f-otro" class="card gris" style="margin-top:14px"><label class="lbl" for="otro">Otro corte (descríbelo o díctalo)</label>
-      <div class="fila-voz"><textarea id="otro" rows="2" placeholder="${mujer ? 'Ej.: melena a los hombros con capas y flequillo cortina' : 'Ej.: mullet moderno con degradado bajo y textura arriba'}" maxlength="300"></textarea>
+    <div class="pv-panel" data-panel="cortes" ${tabProbador === 'cortes' ? '' : 'hidden'}>
+      ${mujer ? `<div class="seg mini" id="seg-largo-p">${OPC.deseado.map(o => `<button type="button" data-largop="${o[0]}" aria-pressed="${cur.pelo.deseado === o[0]}">${o[1]}</button>`).join('')}</div>` : ''}
+      <div id="lista-cortes"></div>
+    </div>
+    <div class="pv-panel" data-panel="color" ${tabProbador === 'color' ? '' : 'hidden'}>
+      <div class="colores" id="colores">${COLORES.map(([k, n, h]) => `<button type="button" class="color" data-color="${k}" aria-pressed="${k === 'natural'}"><i style="${h ? 'background:' + h : ''}" class="${h ? '' : 'nat'}"></i><span>${n}</span></button>`).join('')}</div>
+      <p class="leyenda">Se aplica sobre lo que estás viendo: la foto original o el último corte.</p>
+    </div>
+    <div class="pv-panel" data-panel="otro" ${tabProbador === 'otro' ? '' : 'hidden'}>
+      <form id="f-otro"><div class="fila-voz"><textarea id="otro" rows="2" placeholder="${mujer ? 'Ej.: melena a los hombros con capas y flequillo cortina' : 'Ej.: mullet moderno con degradado bajo y textura arriba'}" maxlength="300" aria-label="Describe el corte"></textarea>
         <button type="button" id="b-hablar" class="mic" aria-label="Dictar el corte con la voz" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
-      <p class="msg" id="msg-voz"></p>
-      <button class="pri" style="width:100%;margin-top:4px">Probar</button></form>
-    <button type="button" id="b-volver-ficha" style="width:100%">Volver a la ficha</button>`;
+        <p class="msg" id="msg-voz"></p>
+        <button class="pri" style="width:100%">Probar</button></form>
+    </div>
+    <button type="button" id="b-volver-ficha" class="pv-volver">← Volver a la ficha</button>`;
   const pintarCortes = () => {
     const sug = sugerenciasCorte(r, { sexo: cur.pelo.sexo, largo: mujer ? cur.pelo.deseado : null });
     $('#lista-cortes').innerHTML = `
-      <h3 class="grupo si">Recomendados para su rostro${mujer ? ` <small>(${esc(cur.pelo.deseado)})</small>` : ''}</h3><div class="cortes">${sug.si.map(i => chip(i, 'si')).join('') || '<p class="ayuda">Sin cortes para este largo.</p>'}</div>
-      ${sug.no.length ? `<h3 class="grupo no">No recomendados <small>(para mostrarle por qué)</small></h3><div class="cortes">${sug.no.map(i => chip(i, 'no')).join('')}</div>` : ''}
-      ${sug.otros.length ? `<h3 class="grupo">Otros cortes</h3><div class="cortes">${sug.otros.map(i => chip(i, '')).join('')}</div>` : ''}`;
+      <p class="leyenda"><b class="v">✓ le favorece</b> · <b class="r">✕ no le favorece</b> · otros</p>
+      <div class="cortes">${sug.si.map(i => chip(i, 'si')).join('')}${sug.no.map(i => chip(i, 'no')).join('')}${sug.otros.map(i => chip(i, '')).join('')}</div>`;
   };
   pintarCortes();
   $('#img-antes').src = urlFoto('frontal');
@@ -1019,7 +1030,7 @@ function mostrarProbador() {
     rango.value = 50; fijar(50);
     $('#acc-prueba').hidden = false;
     const guardada = !!cur.fotos['prueba-' + id];
-    $('#b-guardar-prueba').textContent = guardada ? 'Guardado en la ficha' : 'Guardar en la ficha';
+    $('#b-guardar-prueba').textContent = guardada ? 'Guardado ✓' : 'Guardar';
     $('#b-guardar-prueba').disabled = guardada;
   };
   const ocultar = () => { actual = null; desp.hidden = true; rango.hidden = true; $('#et-a').hidden = true; $('#et-d').hidden = true; $('#acc-prueba').hidden = true; };
@@ -1066,8 +1077,13 @@ function mostrarProbador() {
   pp._clic = e => {
     const c = e.target.closest('[data-corte]'); if (c) { const id = c.dataset.corte; probar(id, CORTES[id].p, CORTES[id].n); return; }
     const co = e.target.closest('[data-color]'); if (co) { colorear(co.dataset.color); return; }
-    const q = e.target.closest('[data-calidad]');
-    if (q) { try { localStorage.setItem('calidadIA', q.dataset.calidad); } catch (_) {} document.querySelectorAll('[data-calidad]').forEach(b => b.setAttribute('aria-pressed', String(b === q))); return; }
+    const t = e.target.closest('[data-pvtab]');
+    if (t) {
+      tabProbador = t.dataset.pvtab;
+      document.querySelectorAll('[data-pvtab]').forEach(b => b.setAttribute('aria-selected', String(b === t)));
+      document.querySelectorAll('.pv-panel').forEach(p => { p.hidden = p.dataset.panel !== tabProbador; });
+      return;
+    }
     const l = e.target.closest('[data-largop]');
     if (l) { cur.pelo.deseado = l.dataset.largop; document.querySelectorAll('[data-largop]').forEach(b => b.setAttribute('aria-pressed', String(b === l))); pintarCortes(); }
   };
@@ -1076,16 +1092,42 @@ function mostrarProbador() {
     e.preventDefault(); const t = $('#otro').value.trim(); if (!t) return;
     probar('otro-' + t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 30), t, t);
   });
-  $('#b-original').addEventListener('click', () => { rango.value = 100; fijar(100); });
+  $('#b-original').addEventListener('click', () => { const v = Number(rango.value) >= 100 ? 0 : 100; rango.value = v; fijar(v); $('#b-original').textContent = v === 100 ? 'Nuevo' : 'Original'; });
   activarDictado($('#b-hablar'), $('#otro'), $('#msg-voz'));
+  // Interruptor de calidad: tocar o deslizar
+  const sw = $('#sw-calidad');
+  const ponerCalidad = alta => {
+    try { localStorage.setItem('calidadIA', alta ? 'pro' : 'rapida'); } catch (_) {}
+    sw.setAttribute('aria-checked', String(alta)); $('#sw-txt').textContent = alta ? 'Alta calidad' : 'Baja calidad';
+  };
+  let x0 = null, movido = false;
+  sw.addEventListener('pointerdown', e => { x0 = e.clientX; movido = false; });
+  sw.addEventListener('pointerup', e => { if (x0 != null && Math.abs(e.clientX - x0) > 12) { movido = true; ponerCalidad(e.clientX > x0); } x0 = null; });
+  sw.addEventListener('click', () => { if (movido) { movido = false; return; } ponerCalidad(sw.getAttribute('aria-checked') !== 'true'); });
   $('#b-guardar-prueba').addEventListener('click', async () => {
     if (!actual || !pruebas[actual]) return;
     cur.fotos['prueba-' + actual] = pruebas[actual];
     await guardar(true);
-    $('#b-guardar-prueba').textContent = 'Guardado en la ficha'; $('#b-guardar-prueba').disabled = true;
+    $('#b-guardar-prueba').textContent = 'Guardado ✓'; $('#b-guardar-prueba').disabled = true;
   });
   $('#b-volver-ficha').addEventListener('click', () => mostrarFicha());
   ir('probador');
+}
+
+// ===================== Compartir la app =====================
+$('#b-compartir-app').addEventListener('click', async () => {
+  const url = location.origin + '/';
+  const texto = 'Visagismo Dueik: análisis de rostro y probador de cortes. Ábrelo y agrégalo a tu pantalla de inicio (en iPhone: Safari → Compartir → Agregar a inicio).';
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Visagismo Dueik', text: texto, url }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url); avisar('Enlace copiado: ' + url); }
+  catch (_) { prompt('Copia este enlace:', url); }
+});
+function avisar(txt) {
+  let t = document.getElementById('toast-ok');
+  if (!t) { t = document.createElement('div'); t.id = 'toast-ok'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+  t.textContent = txt; t.hidden = false; clearTimeout(t._t); t._t = setTimeout(() => { t.hidden = true; }, 2600);
 }
 
 // ===================== Inicio =====================
