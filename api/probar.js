@@ -1,10 +1,16 @@
-// Probador de cortes: edita la foto del cliente con FLUX.2 [klein] en Cloudflare Workers AI.
-// Gratis: el plan Free de Cloudflare da 10.000 neuronas al día y al agotarse se corta (no cobra).
-// Las claves viven solo en el servidor: CF_ACCOUNT_ID y CF_API_TOKEN (variables de Vercel).
+// Probador de cortes: edita la foto del cliente con IA, en cascada.
+//   1) Cloudflare Workers AI (FLUX.2 klein): GRATIS, 10.000 neuronas al día; al agotarse se corta (no cobra).
+//   2) Respaldos de pago, solo si su clave está en Vercel: Grok (XAI_API_KEY), Gemini (GEMINI_API_KEY),
+//      OpenAI (OPENAI_API_KEY). Se prueban en el orden de IA_ORDEN (por defecto "cloudflare,grok,gemini,openai").
+// Claude y DeepSeek no se incluyen porque no generan ni editan imágenes.
 const { responder, miembro, leerJSON, sb } = require('./_comun');
 
 const MODELO = process.env.CF_IMAGE_MODEL || '@cf/black-forest-labs/flux-2-klein-4b';
 const MODELO_PRO = process.env.CF_IMAGE_MODEL_PRO || '@cf/black-forest-labs/flux-2-klein-9b';
+const MODELO_GROK = process.env.XAI_IMAGE_MODEL || 'grok-imagine-image-2.0';
+const MODELO_GEMINI = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
+const MODELO_OPENAI = process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2';
+const ESPERA = 25000;   // tope por proveedor (ms); la función completa tiene 60 s
 
 function prompt(corte) {
   return [
@@ -18,12 +24,57 @@ function prompt(corte) {
   ].join(' ');
 }
 
-// Respaldo de pago (opcional): Gemini con los créditos de Google AI Pro. Solo se usa si existe GEMINI_API_KEY.
-const MODELO_GEMINI = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
-async function generarGemini(texto, imagen) {
+const esCupo = (status, msg) => status === 429 || status === 402 || /neuron|limit|quota|capacity|exhaust|billing|credit|insufficient|balance/i.test(msg || '');
+async function pedir(url, opciones) {
+  const r = await fetch(url, { ...opciones, signal: AbortSignal.timeout(ESPERA) });
+  const j = await r.json().catch(() => ({}));
+  return { r, j };
+}
+async function aBase64(url) {   // por si un proveedor devuelve un enlace en vez de la imagen
+  const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error('no se pudo descargar la imagen generada');
+  return Buffer.from(await r.arrayBuffer()).toString('base64');
+}
+
+// ---- 1) Cloudflare (gratis) ----
+async function cloudflare(modelo, texto, imagen, w, h) {
+  const cuenta = process.env.CF_ACCOUNT_ID || '67b7d31afa75222853e5eae13c95256c', token = process.env.CF_API_TOKEN;
+  if (!token) return { error: 'sin clave de Cloudflare', omitido: true };
+  const form = new FormData();
+  form.append('prompt', texto);
+  form.append('input_image_0', new Blob([Buffer.from(imagen, 'base64')], { type: 'image/jpeg' }), 'cliente.jpg');
+  form.append('width', String(w));
+  form.append('height', String(h));
+  const { r, j } = await pedir(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cuenta)}/ai/run/${modelo}`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: form,
+  });
+  const img = j.result && (j.result.image || (j.result.images && j.result.images[0]));
+  if (r.ok && j.success !== false && img) return { img };
+  const msg = (j.errors && j.errors[0] && j.errors[0].message) || (r.ok ? 'sin imagen' : 'HTTP ' + r.status);
+  return { error: msg, cupo: esCupo(r.status, msg) };
+}
+
+// ---- 2) Grok (xAI) ----
+async function grok(texto, imagen) {
+  const clave = process.env.XAI_API_KEY;
+  if (!clave) return { error: 'sin clave de Grok', omitido: true };
+  const { r, j } = await pedir('https://api.x.ai/v1/images/edits', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + clave },
+    body: JSON.stringify({ model: MODELO_GROK, prompt: texto, image: { url: 'data:image/jpeg;base64,' + imagen, type: 'image_url' }, response_format: 'b64_json' }),
+  });
+  const d = j.data && j.data[0];
+  if (r.ok && d && d.b64_json) return { img: d.b64_json };
+  if (r.ok && d && d.url) return { img: await aBase64(d.url) };
+  const msg = (j.error && (j.error.message || j.error)) || j.message || (r.ok ? 'Grok no devolvió imagen' : 'HTTP ' + r.status);
+  return { error: String(msg), cupo: esCupo(r.status, String(msg)) };
+}
+
+// ---- 3) Gemini (Google; con Google AI Pro se pagan con los créditos mensuales) ----
+async function gemini(texto, imagen) {
   const clave = process.env.GEMINI_API_KEY;
-  if (!clave) return { error: 'sin clave de Gemini' };
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODELO_GEMINI)}:generateContent`, {
+  if (!clave) return { error: 'sin clave de Gemini', omitido: true };
+  const { r, j } = await pedir(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODELO_GEMINI)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': clave },
     body: JSON.stringify({
@@ -31,41 +82,39 @@ async function generarGemini(texto, imagen) {
       generationConfig: { responseModalities: ['IMAGE'] },
     }),
   });
-  const j = await r.json().catch(() => ({}));
   const partes = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
   const p = partes.find(x => (x.inlineData || x.inline_data));
   if (r.ok && p) return { img: (p.inlineData || p.inline_data).data };
   const msg = (j.error && j.error.message) || (r.ok ? 'Gemini no devolvió imagen' : 'HTTP ' + r.status);
-  return { error: msg, cupo: r.status === 429 || /quota|exhaust|billing|limit/i.test(msg) };
+  return { error: msg, cupo: esCupo(r.status, msg) };
+}
+
+// ---- 4) OpenAI (ChatGPT) ----
+async function openai(texto, imagen, w, h) {
+  const clave = process.env.OPENAI_API_KEY;
+  if (!clave) return { error: 'sin clave de OpenAI', omitido: true };
+  const form = new FormData();
+  form.append('model', MODELO_OPENAI);
+  form.append('prompt', texto);
+  form.append('image', new Blob([Buffer.from(imagen, 'base64')], { type: 'image/jpeg' }), 'cliente.jpg');
+  form.append('size', h > w ? '1024x1536' : w > h ? '1536x1024' : '1024x1024');
+  form.append('quality', process.env.OPENAI_IMAGE_QUALITY || 'medium');
+  const { r, j } = await pedir('https://api.openai.com/v1/images/edits', { method: 'POST', headers: { Authorization: 'Bearer ' + clave }, body: form });
+  const d = j.data && j.data[0];
+  if (r.ok && d && d.b64_json) return { img: d.b64_json };
+  if (r.ok && d && d.url) return { img: await aBase64(d.url) };
+  const msg = (j.error && j.error.message) || (r.ok ? 'OpenAI no devolvió imagen' : 'HTTP ' + r.status);
+  return { error: msg, cupo: esCupo(r.status, msg) };
 }
 
 async function registrarIA(tipo, detalle) {   // estadística para el panel; nunca bloquea la respuesta si falla
   try { await sb('/rest/v1/eventos', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ tipo, detalle, usuario: null }) }); } catch (e) { /* nada */ }
 }
 
-async function generar(cuenta, token, modelo, texto, imagen, w, h) {
-  const form = new FormData();
-  form.append('prompt', texto);
-  form.append('input_image_0', new Blob([Buffer.from(imagen, 'base64')], { type: 'image/jpeg' }), 'cliente.jpg');
-  form.append('width', String(w));
-  form.append('height', String(h));
-  const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cuenta)}/ai/run/${modelo}`, {
-    method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: form,
-  });
-  const j = await r.json().catch(() => ({}));
-  const img = j.result && (j.result.image || (j.result.images && j.result.images[0]));
-  if (r.ok && j.success !== false && img) return { img };
-  const msg = (j.errors && j.errors[0] && j.errors[0].message) || (r.ok ? 'sin imagen' : 'HTTP ' + r.status);
-  return { error: msg, cupo: r.status === 429 || /neuron|limit|quota|capacity/i.test(msg) };
-}
-
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return responder(res, 405, { error: 'Usa POST' });
   try {
     await miembro(req, ['super', 'admin', 'barbero']);
-    // El Account ID de Cloudflare no es secreto (aparece en las URLs del panel); el token sí, y vive solo en Vercel
-    const cuenta = process.env.CF_ACCOUNT_ID || '67b7d31afa75222853e5eae13c95256c', token = process.env.CF_API_TOKEN;
-    if (!cuenta || !token) return responder(res, 500, { error: 'Falta conectar el servicio gratuito de IA (Cloudflare) en el servidor.' });
     const b = await leerJSON(req);
     const imagen = String(b.imagen || '').replace(/^data:image\/\w+;base64,/, '');
     const corte = String(b.corte || '').trim().slice(0, 600);
@@ -74,27 +123,39 @@ module.exports = async (req, res) => {
     // Tamaño de salida: misma proporción que la foto, múltiplos de 16, lado mayor 1024
     const pw = Math.max(64, Number(b.ancho) || 768), ph = Math.max(64, Number(b.alto) || 1024);
     const k = 1024 / Math.max(pw, ph), w = Math.round(pw * k / 16) * 16, h = Math.round(ph * k / 16) * 16;
-
     const pro = b.calidad !== 'rapida', texto = prompt(corte);
-    let r = await generar(cuenta, token, pro ? MODELO_PRO : MODELO, texto, imagen, w, h), aviso = null;
-    if (!r.img && pro) {   // si el modelo profesional no está disponible o se acabó su cupo, se usa el rápido
-      const r2 = await generar(cuenta, token, MODELO, texto, imagen, w, h);
-      if (r2.img) { r = r2; aviso = 'se usó la calidad rápida (la profesional no estaba disponible)'; }
-      else r = r2;
+
+    // La cascada: cada paso solo se usa si el anterior falló o se quedó sin cupo
+    const pasos = {
+      cloudflare: [
+        ...(pro ? [['Cloudflare alta calidad', () => cloudflare(MODELO_PRO, texto, imagen, w, h)]] : []),
+        ['Cloudflare rápida', () => cloudflare(MODELO, texto, imagen, w, h)],
+      ],
+      grok: [['Grok', () => grok(texto, imagen)]],
+      gemini: [['Gemini', () => gemini(texto, imagen)]],
+      openai: [['ChatGPT (OpenAI)', () => openai(texto, imagen, w, h)]],
+    };
+    const orden = (process.env.IA_ORDEN || 'cloudflare,grok,gemini,openai').split(',').map(x => x.trim().toLowerCase()).filter(x => pasos[x]);
+    const errores = [];
+    let todoCupo = true;
+    for (const nombre of orden.flatMap(x => pasos[x])) {
+      let r;
+      try { r = await nombre[1](); } catch (e) { r = { error: e.name === 'TimeoutError' ? 'tardó demasiado' : e.message }; }
+      if (r.img) {
+        const primero = nombre[0] === (pro ? 'Cloudflare alta calidad' : 'Cloudflare rápida');
+        const aviso = primero ? null : `se usó ${nombre[0]}${/Cloudflare/.test(nombre[0]) ? '' : ' (respaldo de pago)'}`;
+        await registrarIA('ia', nombre[0]);
+        return responder(res, 200, { imagen: r.img, tipo: 'image/jpeg', aviso, proveedor: nombre[0] });
+      }
+      if (r.omitido) continue;
+      errores.push(`${nombre[0]}: ${r.error}`);
+      if (!r.cupo) todoCupo = false;
+      console.error('IA', nombre[0], r.error);
     }
-    if (!r.img && process.env.GEMINI_API_KEY) {   // 3) respaldo: Gemini
-      const r3 = await generarGemini(texto, imagen);
-      if (r3.img) { r = r3; aviso = 'se acabó el cupo gratis de hoy; se usó Gemini (créditos de Google)'; }
-      else { console.error('Gemini:', r3.error); r = { ...r, error: r.error + ' · Gemini: ' + r3.error, cupo: r.cupo && r3.cupo }; }
-    }
-    if (!r.img) {
-      await registrarIA('ia_error', r.cupo ? 'sin cupo' : String(r.error || '').slice(0, 100));
-      if (r.cupo) return responder(res, 429, { error: 'Se acabaron las pruebas gratis de hoy. Vuelven a las 21:00 (hora de Chile).' });
-      return responder(res, 502, { error: 'El servicio de IA respondió: ' + r.error });
-    }
-    const img = r.img;
-    await registrarIA('ia', aviso && /Gemini/.test(aviso) ? 'gemini' : aviso ? 'rápida (respaldo)' : pro ? 'alta calidad' : 'rápida');
-    return responder(res, 200, { imagen: img, tipo: 'image/jpeg', aviso });
+    await registrarIA('ia_error', (todoCupo ? 'sin cupo · ' : '') + errores.join(' | ').slice(0, 100));
+    if (!errores.length) return responder(res, 500, { error: 'Falta conectar algún servicio de IA en el servidor.' });
+    if (todoCupo) return responder(res, 429, { error: 'Se acabaron las pruebas de hoy en todos los servicios. Las gratis vuelven a las 21:00 (hora de Chile).' });
+    return responder(res, 502, { error: 'Ningún servicio de IA pudo generar el corte. ' + errores.join(' · ') });
   } catch (e) {
     return responder(res, e.status || 500, { error: e.message || 'Error' });
   }

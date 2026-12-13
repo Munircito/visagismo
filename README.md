@@ -77,3 +77,10 @@ todos los análisis de los invitados. La ficha se puede descargar como PDF (impr
 La app registra eventos anónimos en `public.eventos` (visitas una vez por sesión, origen —Instagram, Facebook,
 TikTok, `?ref=`—, dispositivo, cuentas creadas, instalaciones, compartidos, fichas PDF/HTML, colores, uso de IA).
 La función `public.panel(dias)` los resume; además el panel muestra estadísticas de los análisis guardados.
+
+
+## Cascada de IA del probador
+Orden por defecto (`IA_ORDEN`): `cloudflare,grok,gemini,openai`. Cloudflare es gratis (alta calidad → rápida);
+los demás son de pago y solo se usan si su clave existe en Vercel: `XAI_API_KEY` (Grok, modelo `grok-imagine-image-2.0`),
+`GEMINI_API_KEY` (`gemini-2.5-flash-image`), `OPENAI_API_KEY` (`gpt-image-2`, calidad `medium`).
+Claude y DeepSeek no generan imágenes, por eso no están.
