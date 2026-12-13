@@ -419,8 +419,8 @@ function mostrarFicha() {
   ${!usuarioNube && Nube.configurada() ? `<div class="card ok" id="ficha-cta"><h3 style="font-size:19px;margin-bottom:4px">¿Quieres guardar tu análisis?</h3>
     <p class="ayuda" style="margin-top:0">Crea tu cuenta gratis y lo verás en cualquier teléfono. Tu barbero también podrá verlo.</p>
     <form id="f-cta"><div class="campo"><label>Tu nombre<input name="nombre" required maxlength="60" value="${esc(nombre)}"></label></div>
-      <div class="campo"><label>Correo<input type="email" name="mail" autocomplete="email" required></label></div>
-      <div class="campo"><label>Clave (mín. 8)<input type="password" name="clave" autocomplete="new-password" minlength="8" required></label></div>
+      <div class="campo"><label>Tu correo<input type="email" name="mail" autocomplete="email" required></label></div>
+      <div class="campo"><label>Clave (8 caracteres mínimo)<input type="password" name="clave" autocomplete="new-password" minlength="8" required></label></div>
       <input name="web" tabindex="-1" autocomplete="off" class="trampa" aria-hidden="true">
       <button class="pri" style="width:100%">Crear cuenta y guardar</button></form>
     <p class="msg" id="m-cta" aria-live="polite"></p>
@@ -691,7 +691,7 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v22';
+const VERSION_APP = 'v23';
 if ('serviceWorker' in navigator) {
   const habiaControl = !!navigator.serviceWorker.controller;
   let recargando = false;
@@ -738,11 +738,11 @@ function formLogin(dest, modo) {
       <button type="button" role="tab" data-modo="entrar" aria-selected="${modo === 'entrar'}">Entrar</button></div>
     ${modo === 'crear' ? `<form class="f-registro">
       <div class="campo"><label>Tu nombre<input name="nombre" autocomplete="name" required maxlength="60"></label></div>
-      <div class="campo"><label>Correo<input type="email" name="mail" autocomplete="email" required></label></div>
-      <div class="campo"><label>Clave (mín. 8)<input type="password" name="clave" autocomplete="new-password" minlength="8" required></label></div>
+      <div class="campo"><label>Tu correo<input type="email" name="mail" autocomplete="email" required></label></div>
+      <div class="campo"><label>Clave (8 caracteres mínimo)<input type="password" name="clave" autocomplete="new-password" minlength="8" required></label></div>
       <input name="web" tabindex="-1" autocomplete="off" class="trampa" aria-hidden="true">
       <button class="pri" type="submit" style="width:100%">Crear mi cuenta</button></form>`
-    : `<form class="f-login"><div class="campo"><label>Correo<input type="email" name="mail" autocomplete="username" required></label></div>
+    : `<form class="f-login"><div class="campo"><label>Tu correo<input type="email" name="mail" autocomplete="username" required></label></div>
       <div class="campo"><label>Clave<input type="password" name="clave" autocomplete="current-password" minlength="6" required></label></div>
       <button class="pri" type="submit" style="width:100%">Entrar</button></form>
       <button type="button" class="olvido" style="width:100%;margin-top:8px;background:none;border:0;color:var(--mut)">Olvidé mi clave</button>`}
