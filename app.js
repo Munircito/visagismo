@@ -49,7 +49,7 @@ function mediapipe() {
     const base = m => ({ modelAssetPath: m, delegate: 'CPU' });
     const [cara, seg, pose] = await Promise.all([
       v.FaceLandmarker.createFromOptions(fs, { baseOptions: base(MODELOS.cara), runningMode: 'IMAGE', numFaces: 1 }),
-      v.ImageSegmenter.createFromOptions(fs, { baseOptions: base(MODELOS.seg), runningMode: 'IMAGE', outputCategoryMask: true, outputConfidenceMasks: false }),
+      v.ImageSegmenter.createFromOptions(fs, { baseOptions: base(MODELOS.seg), runningMode: 'IMAGE', outputCategoryMask: true, outputConfidenceMasks: true }),
       v.PoseLandmarker.createFromOptions(fs, { baseOptions: base(MODELOS.pose), runningMode: 'IMAGE', numPoses: 1 }),
     ]);
     return { cara, seg, pose };
@@ -63,6 +63,42 @@ function clasesDe(mp, cv) {
   for (let y = 0; y < h; y++) { const sy = Math.min(mh - 1, (y * mh / h) | 0) * mw; for (let x = 0; x < w; x++) out[y * w + x] = src[sy + Math.min(mw - 1, (x * mw / w) | 0)]; }
   if (r.close) r.close();
   return out;
+}
+// Máscara suave del pelo (0–255) al tamaño W×H, con bordes finos: usa la probabilidad de "pelo", no la clase.
+function desenfocarAlfa(a, W, H, rad) {   // caja separable, 2 pasadas ≈ gaussiano
+  if (rad < 1) return a;
+  const t = new Float32Array(W * H), d = 2 * rad + 1;
+  for (let pas = 0; pas < 2; pas++) {
+    for (let y = 0; y < H; y++) { let s = 0; const o = y * W;
+      for (let x = -rad; x <= rad; x++) s += a[o + Math.min(W - 1, Math.max(0, x))];
+      for (let x = 0; x < W; x++) { t[o + x] = s / d; s += a[o + Math.min(W - 1, x + rad + 1)] - a[o + Math.max(0, x - rad)]; } }
+    for (let x = 0; x < W; x++) { let s = 0;
+      for (let y = -rad; y <= rad; y++) s += t[Math.min(H - 1, Math.max(0, y)) * W + x];
+      for (let y = 0; y < H; y++) { a[y * W + x] = s / d; s += t[Math.min(H - 1, y + rad + 1) * W + x] - t[Math.max(0, y - rad) * W + x]; } }
+  }
+  return a;
+}
+function mascaraPelo(mp, src, W, H) {
+  const cv = lienzoAnalisis(src), r = mp.seg.segment(cv);
+  let mw, mh, val;
+  const cm = r.confidenceMasks && r.confidenceMasks[CLASE.PELO];
+  if (cm) { mw = cm.width; mh = cm.height; const f = cm.getAsFloat32Array(); val = i => f[i]; }
+  else { const m = r.categoryMask; mw = m.width; mh = m.height; const u = m.getAsUint8Array(); val = i => (u[i] === CLASE.PELO ? 1 : 0); }
+  const c = document.createElement('canvas'); c.width = mw; c.height = mh;
+  const g = c.getContext('2d'), id = g.createImageData(mw, mh);
+  let hay = 0;
+  for (let i = 0; i < mw * mh; i++) {
+    const v = Math.min(1, Math.max(0, (val(i) - 0.3) / 0.45)), s = v * v * (3 - 2 * v);   // smoothstep
+    id.data[i * 4 + 3] = s * 255; if (s > 0.5) hay++;
+  }
+  if (r.close) r.close();
+  g.putImageData(id, 0, 0);
+  const grande = document.createElement('canvas'); grande.width = W; grande.height = H;
+  const gg = grande.getContext('2d'); gg.imageSmoothingEnabled = true; gg.imageSmoothingQuality = 'high'; gg.drawImage(c, 0, 0, W, H);
+  const px = gg.getImageData(0, 0, W, H).data, a = new Float32Array(W * H);
+  for (let i = 0; i < a.length; i++) a[i] = px[i * 4 + 3];
+  desenfocarAlfa(a, W, H, Math.max(1, Math.round(Math.max(W, H) / 500)));
+  return { a, fraccion: hay / (mw * mh) };
 }
 function lienzoAnalisis(src) {
   const k = Math.min(1, LADO_ANALISIS / Math.max(src.width, src.height)), c = document.createElement('canvas');
@@ -812,9 +848,27 @@ async function conservarCara(blobGen) {
     const gc = cara.getContext('2d');
     gc.setTransform(T.a, T.b, T.c, T.d, T.e, T.f); gc.drawImage(orig, 0, 0); gc.setTransform(1, 0, 0, 1, 0, 0);
     gc.globalCompositeOperation = 'destination-in'; gc.imageSmoothingEnabled = true; gc.imageSmoothingQuality = 'high';
-    gc.drawImage(m, 0, 0, W, H);
+    gc.drawImage(m, 0, 0, W, H); gc.globalCompositeOperation = 'source-over';
     const out = document.createElement('canvas'); out.width = W; out.height = H;
-    const go = out.getContext('2d'); go.drawImage(gen, 0, 0); go.drawImage(cara, 0, 0);
+    const go = out.getContext('2d'); go.drawImage(gen, 0, 0);
+    // 1) El pelo nuevo que cae sobre la cara (flequillo, mechones) queda delante de la cara original.
+    //    En hombres solo sobre la línea de los ojos, para que nunca pase una barba.
+    const mp = await mediapipe(), pelo = mascaraPelo(mp, gen, W, H).a;
+    const ojosY = Math.min(lg[33][1], lg[263][1], lg[133][1], lg[362][1]), hombre = cur.pelo.sexo !== 'mujer';
+    const cd = gc.getImageData(0, 0, W, H), c4 = cd.data, gd = go.getImageData(0, 0, W, H).data;
+    for (let y = 0; y < H; y++) {
+      const lim = hombre ? Math.min(1, Math.max(0, (ojosY - y) / (alto * 0.08 * Math.hypot(T.a, T.b) + 1))) : 1;
+      for (let x = 0; x < W; x++) { const i = y * W + x; if (c4[i * 4 + 3]) c4[i * 4 + 3] *= 1 - (pelo[i] / 255) * lim; }
+    }
+    // 2) Igualar luz y tono de la cara original con la imagen nueva (zona de piel común)
+    let so = [0, 0, 0], sg = [0, 0, 0], n = 0;
+    for (let i = 0; i < W * H; i += 3) if (c4[i * 4 + 3] > 230) { for (let k = 0; k < 3; k++) { so[k] += c4[i * 4 + k]; sg[k] += gd[i * 4 + k]; } n++; }
+    if (n > 200) {
+      const gan = so.map((v, k) => Math.min(1.12, Math.max(0.88, sg[k] / Math.max(1, v))));
+      for (let i = 0; i < W * H; i++) if (c4[i * 4 + 3]) for (let k = 0; k < 3; k++) c4[i * 4 + k] = c4[i * 4 + k] * gan[k];
+    }
+    gc.putImageData(cd, 0, 0);
+    go.drawImage(cara, 0, 0);
     return await new Promise(ok => out.toBlob(b => ok(b || blobGen), 'image/jpeg', 0.92));
   } catch (e) { console.warn('No se pudo conservar la cara', e); return blobGen; }
 }
@@ -862,39 +916,56 @@ function nombrePrueba(id) {
     : (CORTES[x] || { n: x.replace(/^otro-/, '').replace(/-/g, ' ') }).n).join(' + ');
 }
 async function teñir(blob, hex) {
-  const img = await createImageBitmap(blob), k = Math.min(1, 1280 / Math.max(img.width, img.height));
+  const img = await createImageBitmap(blob), k = Math.min(1, 1600 / Math.max(img.width, img.height));
   const W = Math.round(img.width * k), H = Math.round(img.height * k);
-  const mp = await mediapipe(), cv = lienzoAnalisis(img), cl = clasesDe(mp, cv);
-  // Máscara del pelo (clase 1), suavizada al escalarla
-  const m = document.createElement('canvas'); m.width = cv.width; m.height = cv.height;
-  const gm = m.getContext('2d'), md = gm.createImageData(cv.width, cv.height);
-  let hay = 0;
-  for (let i = 0; i < cl.length; i++) if (cl[i] === CLASE.PELO) { md.data[i * 4 + 3] = 255; hay++; }
-  if (hay < cl.length * 0.01) throw new Error('No se encontró pelo en la foto para cambiarle el color.');
-  gm.putImageData(md, 0, 0);
-  const chico = document.createElement('canvas'); chico.width = Math.max(1, Math.round(cv.width / 3)); chico.height = Math.max(1, Math.round(cv.height / 3));
-  const gch = chico.getContext('2d'); gch.imageSmoothingEnabled = true; gch.drawImage(m, 0, 0, chico.width, chico.height);
-  const mg = document.createElement('canvas'); mg.width = W; mg.height = H;
-  const gmg = mg.getContext('2d'); gmg.imageSmoothingEnabled = true; gmg.imageSmoothingQuality = 'high'; gmg.drawImage(chico, 0, 0, W, H);
-  const alfa = gmg.getImageData(0, 0, W, H).data;
   const out = document.createElement('canvas'); out.width = W; out.height = H;
   const go = out.getContext('2d'); go.drawImage(img, 0, 0, W, H);
+  const mp = await mediapipe(), { a, fraccion } = mascaraPelo(mp, out, W, H);
+  if (fraccion < 0.01) throw new Error('No se encontró pelo en la foto para cambiarle el color.');
+  // Proteger cejas, ojos y piel: nada dentro de la cara (de las cejas hacia abajo) se tiñe
+  try {
+    const cvA = lienzoAnalisis(out), rr = mp.cara.detect(cvA);
+    if (rr.faceLandmarks && rr.faceLandmarks.length) {
+      const L = rr.faceLandmarks[0].map(q => [q.x * W, q.y * H]);
+      const cx = L.reduce((t, q) => t + q[0], 0) / L.length, cy = L.reduce((t, q) => t + q[1], 0) / L.length;
+      const tope = Math.min(L[105][1], L[334][1], L[70][1], L[300][1]) - Math.abs(L[152][1] - L[168][1]) * 0.08;
+      const pc = document.createElement('canvas'); pc.width = W; pc.height = H;
+      const gp = pc.getContext('2d'); gp.fillStyle = '#fff'; gp.beginPath();
+      OVALO.forEach((i, j) => { const q = L[i], x = cx + (q[0] - cx) * 0.9, y = Math.max(tope, cy + (q[1] - cy) * 0.94); j ? gp.lineTo(x, y) : gp.moveTo(x, y); });
+      gp.closePath(); gp.fill();
+      const pd = gp.getImageData(0, 0, W, H).data, pa = new Float32Array(W * H);
+      for (let i = 0; i < pa.length; i++) pa[i] = pd[i * 4 + 3];
+      desenfocarAlfa(pa, W, H, Math.max(2, Math.round(Math.max(W, H) / 250)));
+      for (let i = 0; i < a.length; i++) a[i] *= 1 - pa[i] / 255;
+    }
+  } catch (e) { console.warn('Sin protección de cara', e); }
   const id = go.getImageData(0, 0, W, H), d = id.data;
+  // Luminancia media del pelo actual
   let suma = 0, n = 0;
-  for (let i = 0; i < d.length; i += 4) if (alfa[i + 3] > 160) { suma += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; n++; }
+  for (let i = 0; i < a.length; i++) if (a[i] > 200) { suma += 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; n++; }
   const media = n ? suma / n : 80;
   const tr = parseInt(hex.slice(1, 3), 16), tg = parseInt(hex.slice(3, 5), 16), tb = parseInt(hex.slice(5, 7), 16);
-  const tY = 0.299 * tr + 0.587 * tg + 0.114 * tb, kc = 0.5 + 0.7 * (tY / 255);   // colores oscuros: menos brillo heredado
-  for (let i = 0; i < d.length; i += 4) {
-    const a = alfa[i + 3]; if (!a) continue;
-    const Y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2], dd = (Y - media) * kc, f = (a / 255) * 0.92;
-    d[i] += (Math.min(255, Math.max(0, tr + dd)) - d[i]) * f;
-    d[i + 1] += (Math.min(255, Math.max(0, tg + dd)) - d[i + 1]) * f;
-    d[i + 2] += (Math.min(255, Math.max(0, tb + dd)) - d[i + 2]) * f;
+  const tY = 0.299 * tr + 0.587 * tg + 0.114 * tb, tCb = -0.1687 * tr - 0.3313 * tg + 0.5 * tb, tCr = 0.5 * tr - 0.4187 * tg - 0.0813 * tb;
+  const gam = tY > media ? 0.72 : 0.6;   // aclarar: conserva más textura; oscurecer: la comprime
+  for (let i = 0; i < a.length; i++) {
+    const al = a[i] / 255; if (al < 0.01) continue;
+    const j = i * 4, R = d[j], G = d[j + 1], B = d[j + 2];
+    const Y = 0.299 * R + 0.587 * G + 0.114 * B, Cb = -0.1687 * R - 0.3313 * G + 0.5 * B, Cr = 0.5 * R - 0.4187 * G - 0.0813 * B;
+    // Nueva luz: mismo patrón de mechones y brillos, llevado al tono del color elegido
+    let nY = tY * Math.pow((Y + 6) / (media + 6), gam);
+    nY = nY > 225 ? 225 + (nY - 225) * 0.35 : nY;
+    // Color: el del tinte, menos saturado en brillos y un poco del original para variación natural
+    const brillo = Math.max(0, (nY - tY) / (256 - tY)), sat = 1 - 0.35 * brillo;
+    const nCb = tCb * sat * 0.88 + Cb * 0.12, nCr = tCr * sat * 0.88 + Cr * 0.12;
+    const r2 = nY + 1.402 * nCr, g2 = nY - 0.3441 * nCb - 0.7141 * nCr, b2 = nY + 1.772 * nCb;
+    const f = al * 0.96;
+    d[j] = R + (r2 - R) * f; d[j + 1] = G + (g2 - G) * f; d[j + 2] = B + (b2 - B) * f;
   }
   go.putImageData(id, 0, 0);
-  return new Promise((ok, mal) => out.toBlob(b => (b ? ok(b) : mal(new Error('No se pudo crear la imagen.'))), 'image/jpeg', 0.92));
+  return new Promise((ok, mal) => out.toBlob(b => (b ? ok(b) : mal(new Error('No se pudo crear la imagen.'))), 'image/jpeg', 0.93));
 }
+
+function calidadIA() { try { return localStorage.getItem('calidadIA') || 'pro'; } catch (_) { return 'pro'; } }
 
 function mostrarProbador() {
   const r = cur.res, mujer = cur.pelo.sexo === 'mujer';
@@ -912,6 +983,9 @@ function mostrarProbador() {
       <span class="et et-a" hidden id="et-a">Antes</span><span class="et et-d" hidden id="et-d">Después</span>
     </div>
     <p class="msg" id="msg-probador" aria-live="polite"></p>
+    <div class="campo" style="margin:6px 0 10px"><span class="lbl">Calidad de la IA</span><div class="seg" id="seg-calidad">
+      <button type="button" data-calidad="pro" aria-pressed="${calidadIA() === 'pro'}">Profesional<small>más real, pocas al día</small></button>
+      <button type="button" data-calidad="rapida" aria-pressed="${calidadIA() === 'rapida'}">Rápida<small>muchas más pruebas</small></button></div></div>
     <div class="acciones" id="acc-prueba" hidden><button class="pri" id="b-guardar-prueba">Guardar en la ficha</button><button id="b-original">Ver original</button></div>
     <h3 class="grupo">Color de pelo <small>(se aplica sobre lo que estás viendo)</small></h3>
     <div class="colores" id="colores">${COLORES.map(([k, n, h]) => `<button type="button" class="color" data-color="${k}" aria-pressed="${k === 'natural'}"><i style="${h ? 'background:' + h : ''}" class="${h ? '' : 'nat'}"></i><span>${n}</span></button>`).join('')}</div>
@@ -959,7 +1033,8 @@ function mostrarProbador() {
     $('#cargando').hidden = false; $('#txt-cargando').textContent = `Probando ${nombre}…`;
     bloquear(true);
     try {
-      const j = await Nube.api('/api/probar', { ...(await fotoParaIA()), corte: descripcion });
+      const j = await Nube.api('/api/probar', { ...(await fotoParaIA()), corte: descripcion, calidad: calidadIA() });
+      if (j.aviso) setTimeout(() => { $('#msg-probador').textContent = nombre + ' · ' + j.aviso; }, 0);
       const tipo = j.imagen.startsWith('iVBOR') ? 'image/png' : 'image/jpeg';
       const blob = await (await fetch(`data:${tipo};base64,${j.imagen}`)).blob();
       $('#txt-cargando').textContent = 'Ajustando para mantener su cara…';
@@ -991,6 +1066,8 @@ function mostrarProbador() {
   pp._clic = e => {
     const c = e.target.closest('[data-corte]'); if (c) { const id = c.dataset.corte; probar(id, CORTES[id].p, CORTES[id].n); return; }
     const co = e.target.closest('[data-color]'); if (co) { colorear(co.dataset.color); return; }
+    const q = e.target.closest('[data-calidad]');
+    if (q) { try { localStorage.setItem('calidadIA', q.dataset.calidad); } catch (_) {} document.querySelectorAll('[data-calidad]').forEach(b => b.setAttribute('aria-pressed', String(b === q))); return; }
     const l = e.target.closest('[data-largop]');
     if (l) { cur.pelo.deseado = l.dataset.largop; document.querySelectorAll('[data-largop]').forEach(b => b.setAttribute('aria-pressed', String(b === l))); pintarCortes(); }
   };

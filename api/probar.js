@@ -4,16 +4,34 @@
 const { responder, miembro, leerJSON } = require('./_comun');
 
 const MODELO = process.env.CF_IMAGE_MODEL || '@cf/black-forest-labs/flux-2-klein-4b';
+const MODELO_PRO = process.env.CF_IMAGE_MODEL_PRO || '@cf/black-forest-labs/flux-2-klein-9b';
 
 function prompt(corte) {
   return [
-    'Edit image 0, a photo of a real hair salon or barbershop client. Change ONLY the hair to this haircut:',
+    'Professional photo retouch of image 0, a real photo of a hair salon or barbershop client. Change ONLY the hairstyle to:',
     corte + '.',
+    'The new hair must look like real hair photographed in this same photo: natural strand-level texture, soft flyaways, natural volume that fits the size of the head, real hairline and parting, soft shadows on the forehead and neck, and the same light direction, white balance, sharpness, grain and focus as the rest of the photo. It must not look like a wig, a helmet, a painting or a cut-out.',
     'The face must stay exactly identical to the original: same eyes, eyebrows, nose, mouth, lips, cheeks, jaw, chin, skin, expression and identity.',
-    'Do NOT add a beard, mustache, stubble or any facial hair; if the face is clean-shaven keep it clean-shaven, and never change existing facial hair.',
-    "Keep the same ears, clothing, background, lighting, framing and camera angle. Keep the client's natural hair color.",
-    'Realistic hairline, professional salon finish, photorealistic, no text.',
+    'Do NOT add a beard, mustache, stubble or any facial hair; never change existing facial hair.',
+    "Keep the same ears, neck, clothing, background, framing and camera angle. Keep the client's natural hair color.",
+    'Photorealistic, high-end salon photography, no text, no retouching artifacts.',
   ].join(' ');
+}
+
+async function generar(cuenta, token, modelo, texto, imagen, w, h) {
+  const form = new FormData();
+  form.append('prompt', texto);
+  form.append('input_image_0', new Blob([Buffer.from(imagen, 'base64')], { type: 'image/jpeg' }), 'cliente.jpg');
+  form.append('width', String(w));
+  form.append('height', String(h));
+  const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cuenta)}/ai/run/${modelo}`, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: form,
+  });
+  const j = await r.json().catch(() => ({}));
+  const img = j.result && (j.result.image || (j.result.images && j.result.images[0]));
+  if (r.ok && j.success !== false && img) return { img };
+  const msg = (j.errors && j.errors[0] && j.errors[0].message) || (r.ok ? 'sin imagen' : 'HTTP ' + r.status);
+  return { error: msg, cupo: r.status === 429 || /neuron|limit|quota|capacity/i.test(msg) };
 }
 
 module.exports = async (req, res) => {
@@ -32,25 +50,19 @@ module.exports = async (req, res) => {
     const pw = Math.max(64, Number(b.ancho) || 768), ph = Math.max(64, Number(b.alto) || 1024);
     const k = 1024 / Math.max(pw, ph), w = Math.round(pw * k / 16) * 16, h = Math.round(ph * k / 16) * 16;
 
-    const form = new FormData();
-    form.append('prompt', prompt(corte));
-    form.append('input_image_0', new Blob([Buffer.from(imagen, 'base64')], { type: 'image/jpeg' }), 'cliente.jpg');
-    form.append('width', String(w));
-    form.append('height', String(h));
-    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cuenta)}/ai/run/${MODELO}`, {
-      method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: form,
-    });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || j.success === false) {
-      const msg = (j.errors && j.errors[0] && j.errors[0].message) || ('HTTP ' + r.status);
-      if (r.status === 429 || /neuron|limit|quota|capacity/i.test(msg)) {
-        return responder(res, 429, { error: 'Se acabaron las pruebas gratis de hoy. Vuelven a estar disponibles mañana.' });
-      }
-      return responder(res, 502, { error: 'El servicio de IA respondió: ' + msg });
+    const pro = b.calidad !== 'rapida', texto = prompt(corte);
+    let r = await generar(cuenta, token, pro ? MODELO_PRO : MODELO, texto, imagen, w, h), aviso = null;
+    if (!r.img && pro) {   // si el modelo profesional no está disponible o se acabó su cupo, se usa el rápido
+      const r2 = await generar(cuenta, token, MODELO, texto, imagen, w, h);
+      if (r2.img) { r = r2; aviso = 'se usó la calidad rápida (la profesional no estaba disponible)'; }
+      else r = r2;
     }
-    const img = j.result && (j.result.image || (j.result.images && j.result.images[0]));
-    if (!img) return responder(res, 422, { error: 'La IA no devolvió imagen. Prueba con otra foto frontal más clara.' });
-    return responder(res, 200, { imagen: img, tipo: 'image/jpeg', modelo: MODELO });
+    if (!r.img) {
+      if (r.cupo) return responder(res, 429, { error: 'Se acabaron las pruebas gratis de hoy. Vuelven a estar disponibles mañana.' });
+      return responder(res, 502, { error: 'El servicio de IA respondió: ' + r.error });
+    }
+    const img = r.img;
+    return responder(res, 200, { imagen: img, tipo: 'image/jpeg', aviso });
   } catch (e) {
     return responder(res, e.status || 500, { error: e.message || 'Error' });
   }
