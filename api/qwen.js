@@ -5,7 +5,7 @@ const { responder, miembro, leerJSON, sb } = require('./_comun');
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return responder(res, 405, { error: 'Usa POST' });
   try {
-    await miembro(req, ['super', 'admin', 'barbero']);
+    const yo = await miembro(req, ['super', 'admin', 'barbero']);
     const b = await leerJSON(req);
     const imagen = String(b.imagen || '').replace(/^data:image\/\w+;base64,/, '');
     const corte = String(b.corte || '').trim().slice(0, 600);
@@ -20,11 +20,11 @@ module.exports = async (req, res) => {
         const r = await fetch(url);
         if (!r.ok) throw new Error('descarga HTTP ' + r.status);
         const img = Buffer.from(await r.arrayBuffer()).toString('base64');
-        try { await sb('/rest/v1/eventos', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ tipo: 'ia_gratis', detalle: 'Qwen (servidor) · ' + new URL(e.host).hostname.split('.')[0].slice(0, 60), usuario: null }) }); } catch (x) { /* nada */ }
+        try { await sb('/rest/v1/eventos', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ tipo: 'ia_gratis', detalle: 'Qwen (servidor) · ' + new URL(e.host).hostname.split('.')[0].slice(0, 60), usuario: yo.id }) }); } catch (x) { /* nada */ }
         return responder(res, 200, { imagen: img });
       } catch (err) { errores.push(err.message); if (!err.cupo) cupo = false; }
     }
-    try { await sb('/rest/v1/eventos', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ tipo: 'ia_gratis', detalle: ('Qwen servidor falló: ' + errores.join(' | ')).slice(0, 118), usuario: null }) }); } catch (x) { /* nada */ }
+    try { await sb('/rest/v1/eventos', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ tipo: 'ia_gratis', detalle: ('Qwen servidor falló: ' + errores.join(' | ')).slice(0, 118), usuario: yo.id }) }); } catch (x) { /* nada */ }
     return responder(res, cupo ? 429 : 502, { error: errores.join(' · ') });
   } catch (e) {
     return responder(res, e.status || 500, { error: e.message || 'Error' });

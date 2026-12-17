@@ -696,7 +696,7 @@ async function instalarApp() {
   return r && r.outcome === 'accepted';
 }
 // Actualización automática: cuando se publica una versión nueva, la app se recarga sola si no estás a mitad de algo.
-const VERSION_APP = 'v31';
+const VERSION_APP = 'v32';
 const ocupado = () => !$('#p-nuevo').hidden && Object.keys(cur.src).length > 0 || !$('#p-probador').hidden || !$('#camara').hidden;
 function versionNueva(v) {
   let intentada = null; try { intentada = sessionStorage.getItem('vis-recarga'); } catch (e) { /* nada */ }
@@ -916,6 +916,7 @@ async function pintarCuenta() {
       } catch (err) { mm.textContent = err.message; }
     });
     pintarEquipo();
+    if (perfil.rol === 'super') { c.insertAdjacentHTML('beforeend', '<div class="card" id="uso-ia"></div>'); pintarUsoIA(); }
     c.insertAdjacentHTML('beforeend', '<div class="card" id="panel"></div>');
     pintarPanel();
   }
@@ -1534,6 +1535,46 @@ function rastrear(tipo, detalle = '') {
     rastrear('visita', location.pathname + (location.search ? location.search.slice(0, 60) : ''));
   }, 1500);
 })();
+
+// ===================== Uso de la IA (solo superusuario) =====================
+const NEURONAS = { alta: 670, baja: 110, total: 10000 };   // aprox.: 15 pruebas en alta agotaron el cupo de un día
+function horaCorta(iso) { return new Date(iso).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false }); }
+function motivoCorto(t) {
+  t = String(t || '');
+  if (/10,000 neurons|daily free allocation|sin cupo/i.test(t) && !/Qwen/i.test(t)) return 'Cloudflare sin cupo gratis';
+  if (/Qwen/i.test(t) && /GPU|cupo|quota/i.test(t)) return 'Qwen (Hugging Face) sin cupo de GPU';
+  if (/Qwen/i.test(t)) return 'Qwen: ' + t.replace(/^.*?falló:\s*/, '').slice(0, 60);
+  return t.slice(0, 70);
+}
+async function pintarUsoIA() {
+  const cont = $('#uso-ia'); if (!cont) return;
+  cont.innerHTML = '<h3 style="font-size:19px;margin:0">Uso de la IA <small style="font-weight:400;color:var(--mut)">(solo tú lo ves)</small></h3><p class="msg">Cargando…</p>';
+  let u;
+  try { u = await Nube.usoIA(); } catch (e) { cont.querySelector('.msg').textContent = e.message; return; }
+  const usadas = u.alta * NEURONAS.alta + u.baja * NEURONAS.baja;
+  const pct = u.agotado ? 100 : Math.min(100, Math.round(usadas / NEURONAS.total * 100));
+  const resto = Math.max(0, NEURONAS.total - usadas);
+  const prox = new Date(u.proximo), min = Math.max(0, Math.round((prox - Date.now()) / 60000));
+  const falta = `${Math.floor(min / 60)} h ${min % 60} min`;
+  const fila = (k, v, extra = '') => `<div class="pf"><span>${k}</span><b style="grid-column:2/4;text-align:right">${v}${extra}</b></div>`;
+  cont.innerHTML = `<h3 style="font-size:19px;margin:0">Uso de la IA <small style="font-weight:400;color:var(--mut)">(solo tú lo ves)</small></h3>
+    <h4 class="pt">Cupo gratis de hoy (Cloudflare)</h4>
+    <div class="bar" style="height:12px;margin:0"><i style="width:${pct}%;background:${pct >= 100 ? 'var(--red)' : pct > 70 ? '#f59e0b' : '#22c55e'}"></i></div>
+    <p style="margin:8px 0 0;font-size:14px">${u.agotado ? `<b>Agotado</b> desde las ${horaCorta(u.agotado)}.` : `Usado aprox. <b>${pct} %</b>. Quedan unas <b>${Math.floor(resto / NEURONAS.baja)}</b> pruebas en baja o <b>${Math.floor(resto / NEURONAS.alta)}</b> en alta.`}
+      Se renueva a las <b>${horaCorta(u.proximo)}</b> (en ${falta}).</p>
+    <h4 class="pt">Pruebas de hoy</h4>
+    ${fila('Cloudflare alta calidad', u.alta)}${fila('Cloudflare baja calidad', u.baja)}${fila('Qwen gratis (respaldo)', u.qwen_ok, u.qwen_falla ? ` <small>· ${u.qwen_falla} fallidas</small>` : '')}${fila('Servicios de pago', u.pago)}${fila('Intentos sin resultado', u.sin_cupo)}
+    <h4 class="pt">Quién las usó hoy</h4>
+    ${(u.por_usuario || []).length ? u.por_usuario.map(x => fila(esc(x.quien), x.ok, ` <small>(${x.alta} alta${x.fallidas ? ` · ${x.fallidas} sin resultado` : ''})</small>`)).join('') : '<p class="ayuda" style="margin:0">Nadie ha probado cortes hoy.</p>'}
+    <h4 class="pt">Últimos 14 días</h4>
+    <div class="tabla-uso"><span>Día</span><span>Alta</span><span>Baja</span><span>Qwen</span><span>Sin res.</span>
+      ${(u.dias || []).map(d => `<span>${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}</span><span>${d.alta}</span><span>${d.baja}</span><span>${d.qwen}</span><span>${d.sin_resultado}</span>`).join('')}</div>
+    <h4 class="pt">Últimos problemas</h4>
+    ${(u.errores || []).length ? u.errores.map(e => `<div class="error-ia"><b>${horaCorta(e.creado)}</b> ${esc(motivoCorto(e.detalle))}${e.quien ? ` <small>· ${esc(e.quien)}</small>` : ''}</div>`).join('') : '<p class="ayuda" style="margin:0">Sin problemas en los últimos 3 días.</p>'}
+    <p class="ayuda" style="margin:12px 0 0">Cada prueba en <b>alta calidad</b> gasta lo mismo que unas 6 en baja. Para que nunca se acabe a mitad del día, después de 8 pruebas en alta la app pasa sola a baja calidad hasta la renovación.</p>
+    <button type="button" id="b-uso-ia" style="width:100%;margin-top:10px">Actualizar</button>`;
+  $('#b-uso-ia').addEventListener('click', pintarUsoIA);
+}
 
 // ===================== Panel (dashboard) para super y admin =====================
 const NOMBRE_EVENTO = { visita: 'Visitas', registro: 'Cuentas creadas', login: 'Inicios de sesión', analisis: 'Análisis hechos', instalar: 'Instalaciones (botón)', instalada: 'Instalaciones', compartir_app: 'Veces compartido', ficha_pdf: 'Fichas PDF', ficha_html: 'Fichas HTML', color: 'Colores probados', ia: 'Cortes con IA', ia_error: 'Errores de IA', ia_gratis: 'Respaldo gratis (Qwen)' };

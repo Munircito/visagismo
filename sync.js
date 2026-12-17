@@ -44,6 +44,12 @@ export async function panel(dias) {
   if (error) throw new Error(traducir(error.message));
   return data;
 }
+export async function usoIA() {
+  const c = await cliente(); if (!c) throw new Error('Sin conexión');
+  const { data, error } = await c.rpc('uso_ia');
+  if (error) throw new Error(traducir(error.message));
+  return data;
+}
 export async function recuperarClave(email) {
   const c = await cliente();
   const { error } = await c.auth.resetPasswordForEmail(email, { redirectTo: location.origin });

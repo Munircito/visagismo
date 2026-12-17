@@ -107,14 +107,14 @@ async function openai(texto, imagen, w, h) {
   return { error: msg, cupo: esCupo(r.status, msg) };
 }
 
-async function registrarIA(tipo, detalle) {   // estadística para el panel; nunca bloquea la respuesta si falla
-  try { await sb('/rest/v1/eventos', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ tipo, detalle, usuario: null }) }); } catch (e) { /* nada */ }
+async function registrarIA(tipo, detalle, usuario = null) {   // estadística para el panel; nunca bloquea la respuesta si falla
+  try { await sb('/rest/v1/eventos', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ tipo, detalle, usuario }) }); } catch (e) { /* nada */ }
 }
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return responder(res, 405, { error: 'Usa POST' });
   try {
-    await miembro(req, ['super', 'admin', 'barbero']);
+    const yo = await miembro(req, ['super', 'admin', 'barbero']);
     const b = await leerJSON(req);
     const imagen = String(b.imagen || '').replace(/^data:image\/\w+;base64,/, '');
     const corte = String(b.corte || '').trim().slice(0, 600);
@@ -125,7 +125,17 @@ module.exports = async (req, res) => {
     const k = 1024 / Math.max(pw, ph), w = Math.round(pw * k / 16) * 16, h = Math.round(ph * k / 16) * 16;
     // Calidad rápida a 768 px: gasta cerca de la mitad del cupo gratis (la cara se repone desde la foto original)
     const kr = 768 / Math.max(pw, ph), wr = Math.round(pw * kr / 16) * 16, hr = Math.round(ph * kr / 16) * 16;
-    const pro = b.calidad !== 'rapida', texto = prompt(corte);
+    let pro = b.calidad !== 'rapida', aviso0 = null;
+    const texto = prompt(corte);
+    // Reserva del cupo gratis: después de MAX_ALTA_DIA pruebas en alta calidad, el resto del día va en calidad baja
+    // (una en alta gasta lo mismo que ~6 en baja; así nunca se queda la barbería sin pruebas a mitad del día).
+    if (pro) {
+      try {
+        const desde = new Date(); desde.setUTCHours(0, 0, 0, 0);
+        const filas = await sb(`/rest/v1/eventos?tipo=eq.ia&detalle=eq.${encodeURIComponent('Cloudflare alta calidad')}&creado=gte.${encodeURIComponent(desde.toISOString())}&select=id`);
+        if (filas && filas.length >= Number(process.env.MAX_ALTA_DIA || 8)) { pro = false; aviso0 = 'se usó calidad baja para cuidar el cupo de hoy'; }
+      } catch (e) { /* si no se puede contar, sigue igual */ }
+    }
 
     // La cascada: cada paso solo se usa si el anterior falló o se quedó sin cupo
     const pasos = {
@@ -145,8 +155,8 @@ module.exports = async (req, res) => {
       try { r = await nombre[1](); } catch (e) { r = { error: e.name === 'TimeoutError' ? 'tardó demasiado' : e.message }; }
       if (r.img) {
         const primero = nombre[0] === (pro ? 'Cloudflare alta calidad' : 'Cloudflare rápida');
-        const aviso = primero ? null : `se usó ${nombre[0]}${/Cloudflare/.test(nombre[0]) ? '' : ' (respaldo de pago)'}`;
-        await registrarIA('ia', nombre[0]);
+        const aviso = primero ? aviso0 : `se usó ${nombre[0]}${/Cloudflare/.test(nombre[0]) ? '' : ' (respaldo de pago)'}`;
+        await registrarIA('ia', nombre[0], yo.id);
         return responder(res, 200, { imagen: r.img, tipo: 'image/jpeg', aviso, proveedor: nombre[0] });
       }
       if (r.omitido) continue;
@@ -154,7 +164,7 @@ module.exports = async (req, res) => {
       if (!r.cupo) todoCupo = false;
       console.error('IA', nombre[0], r.error);
     }
-    await registrarIA('ia_error', (todoCupo ? 'sin cupo · ' : '') + errores.join(' | ').slice(0, 100));
+    await registrarIA('ia_error', (todoCupo ? 'sin cupo · ' : '') + errores.join(' | ').slice(0, 100), yo.id);
     if (!errores.length) return responder(res, 500, { error: 'Falta conectar algún servicio de IA en el servidor.' });
     if (todoCupo) return responder(res, 429, { error: 'Se acabaron las pruebas de hoy en todos los servicios. Las gratis vuelven a las 21:00 (hora de Chile).' });
     return responder(res, 502, { error: 'Ningún servicio de IA pudo generar el corte. ' + errores.join(' · ') });
